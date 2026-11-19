@@ -291,7 +291,45 @@ def test_wrong_ticket_outcome_queue_and_runbooks_are_listed_as_failures() -> Non
     assert any("RB-001" in f for f in failures)
 
 
-# The scorecard
+# Why a case escalated
+
+
+def test_an_escalation_the_model_asked_for_keeps_its_reason() -> None:
+    case = eval_case(
+        mock={
+            "triage": [triage_output()],
+            "resolve": [{"kind": "escalation", "reason": "The volume belongs to the DBA team."}],
+        }
+    )
+
+    result = run([case]).results[0]
+
+    assert result.escalation_reason == (
+        "The Resolution step asked for an escalation: The volume belongs to the DBA team."
+    )
+    assert result.errors == []
+
+
+def test_a_failed_llm_call_is_kept_as_the_error_and_the_escalation_reason() -> None:
+    invalid = {"kind": "fix_it_yourself"}
+    case = eval_case(mock={"triage": [triage_output()], "resolve": [invalid, invalid]})
+
+    result = run([case]).results[0]
+
+    assert len(result.errors) == 1
+    assert result.errors[0].startswith("The model returned invalid output for resolve")
+    assert result.escalation_reason == result.errors[0]
+
+
+def test_a_failed_escalation_shows_its_reason_and_errors_instead_of_the_note() -> None:
+    invalid = {"kind": "fix_it_yourself"}
+    case = eval_case(mock={"triage": [triage_output()], "resolve": [invalid, invalid]})
+
+    markdown = render_markdown(run([case]), dataset="cases.jsonl")
+
+    assert "- Escalation reason: The model returned invalid output for resolve" in markdown
+    assert "- Error recorded: The model returned invalid output for resolve" in markdown
+    assert "- Internal note: Escalated to" not in markdown
 
 
 def test_the_scorecard_shows_metrics_slices_and_failed_cases_with_outputs() -> None:

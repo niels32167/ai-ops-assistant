@@ -12,7 +12,7 @@ ticket before the workflow gets to retrieval.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
 
 from opsassistant.assistant import Assistant
@@ -39,6 +39,7 @@ from opsassistant.policy.config import PolicyConfig
 from opsassistant.state.store import StateStore
 from opsassistant.tools.registry import POST_TICKET_COMMENT, ToolRegistry
 from opsassistant.tools.simulated_env import SimulatedEstate
+from opsassistant.workflow import notes
 from opsassistant.workflow.orchestrator import retrieval_query
 
 MAX_APPROVALS = 10
@@ -74,6 +75,11 @@ class CaseResult:
     """The model's own hand-back note and its evidence, when it handed the ticket back."""
     groundedness: Judgement | None = None
     """The judge's verdict on the hand-back note; None without a judge."""
+    escalation_reason: str | None = None
+    """Why the ticket was escalated, from its internal note; None when it was not."""
+    errors: list[str] = field(default_factory=list)
+    """Every error the workflow recorded in the audit trail, such as a failed LLM call
+    or a limit that stopped the ticket."""
 
     @property
     def failures(self) -> list[str]:
@@ -185,7 +191,15 @@ def _run_case(
         latency_ms=latency_ms,
         error=error,
         hand_back=_hand_back(trail, outcome, guard(ticket).ticket),
+        escalation_reason=_escalation_reason(outcome),
+        errors=[str(e.payload.get("error")) for e in trail if e.step is AuditStep.error],
     )
+
+
+def _escalation_reason(outcome: TicketOutcome | None) -> str | None:
+    if outcome is None or outcome.outcome is not TicketOutcomeKind.escalation:
+        return None
+    return notes.escalation_reason(outcome.internal_note)
 
 
 def _hand_back(

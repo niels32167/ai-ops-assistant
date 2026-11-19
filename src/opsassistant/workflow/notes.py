@@ -10,6 +10,9 @@ import json
 
 from opsassistant.models import ActionRecord, TicketGateDecision, TriageResult
 
+REASON = "Reason: "
+"""Starts the line of an escalation note that says why the ticket was escalated."""
+
 
 def _triage_line(triage: TriageResult | None) -> str:
     if triage is None:
@@ -51,7 +54,7 @@ def ticket_gate_escalation_note(triage: TriageResult, decision: TicketGateDecisi
     return "\n".join(
         [
             f"Escalated to {decision.queue} (ticket gate rule {decision.rule_id}).",
-            f"Reason: {decision.explanation}",
+            f"{REASON}{decision.explanation}",
             _triage_line(triage),
         ]
     )
@@ -63,8 +66,16 @@ def escalation_note(
     return "\n".join(
         [
             f"Escalated to {queue}.",
-            f"Reason: {reason}",
+            f"{REASON}{reason}",
             _triage_line(triage),
             *_action_lines(actions),
         ]
     )
+
+
+def escalation_reason(note: str) -> str | None:
+    """The reason line of an escalation note, without its label; None if it has none."""
+    for line in note.splitlines():
+        if line.startswith(REASON):
+            return line.removeprefix(REASON)
+    return None

@@ -45,9 +45,12 @@ def _case_output(result: CaseResult) -> list[str]:
         lines.append(f"- Outcome: {outcome.outcome.value}{queue}")
     lines.append(f"- Actions: {describe_actions(result.actions)}")
     lines.append(f"- Top 3 retrieved: {', '.join(result.top_chunk_ids) or 'nothing'}")
-    if outcome is not None and outcome.internal_note:
+    if result.escalated:
+        lines.append(f"- Escalation reason: {result.escalation_reason or 'none given'}")
+    elif outcome is not None and outcome.internal_note:
         first = outcome.internal_note.strip().splitlines()[0]
         lines.append(f"- Internal note: {first}")
+    lines += [f"- Error recorded: {error}" for error in result.errors]
     return lines
 
 
