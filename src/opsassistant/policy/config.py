@@ -50,10 +50,16 @@ class ActionGateConfig(StrictModel):
     rules: list[ActionRule]
 
 
+class ApprovalConfig(StrictModel):
+    approvers: list[str] = Field(description="The people with the approver role.")
+    timeout_minutes: int = Field(default=60, gt=0)
+
+
 class PolicyConfig(StrictModel):
     mode: Mode
     ticket_gate: TicketGateConfig
     action_gate: ActionGateConfig
+    approval: ApprovalConfig
 
     @classmethod
     def from_yaml(cls, text: str) -> PolicyConfig:

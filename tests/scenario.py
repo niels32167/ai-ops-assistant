@@ -18,6 +18,7 @@ from opsassistant.clock import ManualClock
 from opsassistant.llm.mock import MockLLM
 from opsassistant.models import Channel, Ticket
 from opsassistant.policy.config import PolicyConfig
+from opsassistant.state.store import InMemoryStateStore, StateStore
 from opsassistant.tools.simulated_env import SimulatedEstate
 
 START = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
@@ -53,6 +54,9 @@ action_gate:
     - id: high_risk
       when: {risk: high}
       then: approval_request
+approval:
+  approvers: [a-101, a-102, u-1003]
+  timeout_minutes: 60
 """
 
 
@@ -115,15 +119,24 @@ def action_output(tool: str, args: dict[str, Any], **overrides: Any) -> dict[str
 class Harness:
     """An Assistant plus direct handles on its injected collaborators."""
 
-    def __init__(self, policy_yaml: str = DEFAULT_POLICY_YAML) -> None:
+    def __init__(
+        self, policy_yaml: str = DEFAULT_POLICY_YAML, store: StateStore | None = None
+    ) -> None:
         self.llm = MockLLM()
         self.estate = SimulatedEstate.seeded()
         self.audit_log = InMemoryAuditLog()
         self.clock = ManualClock(START)
-        self.assistant = Assistant(
+        self.store: StateStore = store or InMemoryStateStore()
+        self.policy = PolicyConfig.from_yaml(policy_yaml)
+        self.assistant = self.fresh_assistant()
+
+    def fresh_assistant(self) -> Assistant:
+        """A new Assistant on the same collaborators, like a second CLI invocation."""
+        return Assistant(
             llm=self.llm,
             estate=self.estate,
-            policy=PolicyConfig.from_yaml(policy_yaml),
+            policy=self.policy,
             audit_log=self.audit_log,
             clock=self.clock,
+            store=self.store,
         )

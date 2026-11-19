@@ -164,6 +164,7 @@ class ApprovalRequest(StrictModel):
     created_at: datetime
     status: ApprovalStatus
     approver: str | None = Field(default=None, description="human:<id>; never the requester.")
+    edited_args: dict[str, Any] | None = None
     reason: str | None = Field(default=None, description="Required for rejections.")
 
 
@@ -178,6 +179,7 @@ class ActionRecord(StrictModel):
     action: ProposedAction
     decision: ActionGateDecision
     result: ToolResult | None = None
+    approver: str | None = Field(default=None, description="human:<id> when a human approved it.")
 
 
 class TicketOutcomeKind(StrEnum):

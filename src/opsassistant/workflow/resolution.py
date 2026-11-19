@@ -19,7 +19,13 @@ from opsassistant.llm.interface import (
     ToolSpec,
     complete_structured,
 )
-from opsassistant.models import ProposedAction, StrictModel, Ticket, TriageResult
+from opsassistant.models import (
+    ActionRecord,
+    ProposedAction,
+    StrictModel,
+    Ticket,
+    TriageResult,
+)
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
 from opsassistant.workflow.triage import render_ticket
 
@@ -74,6 +80,16 @@ class ResolutionState(StrictModel):
 
     def with_turn(self, turn: Turn) -> ResolutionState:
         return self.model_copy(update={"turns": (*self.turns, turn)})
+
+
+class PausedTicket(StrictModel):
+    """A ticket waiting on an approval request, with everything needed to resume it."""
+
+    trace_id: str
+    request_id: str
+    state: ResolutionState
+    pending: ProposeAction
+    actions: list[ActionRecord]
 
 
 def render_messages(state: ResolutionState) -> tuple[Message, ...]:

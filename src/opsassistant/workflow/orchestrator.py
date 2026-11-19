@@ -2,9 +2,12 @@
 
 guardrails -> triage -> ticket gate -> Resolution step loop -> internal note.
 
-In each loop turn a proposed action is validated, judged by the action gate, and then
-executed, held as an approval request, or fed back to the model as a denial. The
-final internal note goes through post_ticket_comment and the action gate like any
+In each loop turn a proposed action is validated, dry-run if it is a write, judged by
+the action gate, and then executed, held as an approval request, or fed back to the
+model as a denial. An approval request pauses the ticket: its state goes to the state
+store and the loop resumes when the request is answered or times out.
+
+The final internal note goes through post_ticket_comment and the action gate like any
 other action; there is no side channel to the ticket system.
 """
 
@@ -34,6 +37,7 @@ from opsassistant.models import (
 )
 from opsassistant.policy import action_gate, ticket_gate
 from opsassistant.policy.config import PolicyConfig
+from opsassistant.state.store import StateStore
 from opsassistant.tools.registry import (
     POST_TICKET_COMMENT,
     ToolContext,
@@ -45,6 +49,7 @@ from opsassistant.workflow import notes
 from opsassistant.workflow.resolution import (
     EscalationRequest,
     HandBack,
+    PausedTicket,
     ResolutionState,
     Turn,
     resolve,
@@ -60,6 +65,7 @@ class Collaborators:
     audit_log: AuditLog
     clock: Clock
     tools: ToolRegistry
+    store: StateStore
 
 
 @dataclass
@@ -68,9 +74,8 @@ class ActionStep:
 
     feedback: dict[str, Any]
     """What goes back to the model on its next turn."""
-    record: ActionRecord | None = None
-    """None when the proposal failed validation and never reached the gate."""
-    paused: bool = False
+    approval: ApprovalRequest | None = None
+    """Set when the action is held for a human; the ticket pauses."""
 
 
 @dataclass
@@ -80,7 +85,7 @@ class TicketRun:
     trace: Trace
     ticket: Ticket
     context: ToolContext
-    triage: TriageResult | None = None
+    triage: TriageResult
     actions: list[ActionRecord] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -88,9 +93,15 @@ class TicketRun:
         return f"{self.ticket.subject}\n{body}"
 
 
+def _human(approver: str) -> str:
+    return f"human:{approver}"
+
+
 class Orchestrator:
     def __init__(self, deps: Collaborators) -> None:
         self._deps = deps
+
+    # Starting a ticket
 
     def run(self, raw_ticket: Ticket) -> TicketOutcome:
         deps = self._deps
@@ -98,12 +109,8 @@ class Orchestrator:
         guarded = guard(raw_ticket)
         # From here on only the redacted ticket is used.
         ticket = guarded.ticket
-        run = TicketRun(
-            trace=Trace(deps.audit_log, deps.clock, deps.policy.mode, ticket.id),
-            ticket=ticket,
-            context=ToolContext(estate=deps.estate, clock=deps.clock, current_ticket_id=ticket.id),
-        )
-        run.trace.record(
+        trace = Trace(deps.audit_log, deps.clock, deps.policy.mode, ticket.id)
+        trace.record(
             AuditStep.intake,
             {
                 "ticket": ticket.model_dump(mode="json"),
@@ -112,18 +119,111 @@ class Orchestrator:
         )
 
         triaged = triage(deps.llm, ticket)
-        run.trace.record_llm(AuditStep.triage, triaged)
-        triage_result = triaged.value
-        run.triage = triage_result
+        trace.record_llm(AuditStep.triage, triaged)
+        run = self._ticket_run(trace, ticket, triaged.value)
 
-        gate_decision = ticket_gate.decide(triage_result, guarded.flags, deps.policy.ticket_gate)
-        run.trace.record(AuditStep.ticket_gate, gate_decision.model_dump(mode="json"))
+        gate_decision = ticket_gate.decide(run.triage, guarded.flags, deps.policy.ticket_gate)
+        trace.record(AuditStep.ticket_gate, gate_decision.model_dump(mode="json"))
         if gate_decision.outcome is TicketGateOutcome.escalation:
-            note = notes.ticket_gate_escalation_note(triage_result, gate_decision)
+            note = notes.ticket_gate_escalation_note(run.triage, gate_decision)
             return self._finish(run, TicketOutcomeKind.escalation, note, gate_decision.queue)
 
-        state = ResolutionState(ticket=ticket, triage=triage_result)
+        return self._resolution_loop(run, ResolutionState(ticket=ticket, triage=run.triage))
+
+    # Answering an approval request. The caller has checked who may answer.
+
+    def approve(self, request: ApprovalRequest, approver: str) -> TicketOutcome:
+        paused, run = self._resume(request, ApprovalStatus.approved, approver)
+        action = paused.pending.to_proposed_action()
+        try:
+            tool, args = self._deps.tools.validate(action, run.context)
+        except ToolError as error:
+            feedback: dict[str, Any] = {"tool": action.tool, "error": str(error)}
+        else:
+            result = tool.execute(args, run.context)
+            self._record_execution(run, action, result.model_dump(mode="json"))
+            run.actions[-1] = run.actions[-1].model_copy(
+                update={"result": result, "approver": _human(approver)}
+            )
+            feedback = {"tool": action.tool, "ok": result.ok, "output": result.output}
+        return self._continue(run, paused, feedback)
+
+    def reject(self, request: ApprovalRequest, approver: str, reason: str) -> TicketOutcome:
+        paused, run = self._resume(request, ApprovalStatus.rejected, approver, reason=reason)
+        feedback = {"tool": paused.pending.tool, "rejected": True, "reason": reason}
+        return self._continue(run, paused, feedback)
+
+    def edit(self, request: ApprovalRequest, approver: str, args: dict[str, Any]) -> TicketOutcome:
+        """The edited action is gated again. Unless it is denied, the edit is the approval."""
+        paused, run = self._resume(request, ApprovalStatus.edited, approver, edited_args=args)
+        action = paused.pending.to_proposed_action().model_copy(update={"args": args})
+        step = self._run_action(run, action, approved_by=approver)
+        feedback = {"edited_by_approver": True, "args": args, **step.feedback}
+        return self._continue(run, paused, feedback)
+
+    def time_out(self, request: ApprovalRequest) -> TicketOutcome:
+        _, run = self._resume(request, ApprovalStatus.timed_out, approver=None)
+        self._deps.store.drop_paused(request.id)
+        queue = self._deps.policy.ticket_gate.default_queue
+        minutes = self._deps.policy.approval.timeout_minutes
+        reason = (
+            f"Approval request {request.id} for {request.action.tool} timed out "
+            f"after {minutes} minutes."
+        )
+        note = notes.requested_escalation_note(run.triage, queue, reason, run.actions)
+        return self._finish(run, TicketOutcomeKind.escalation, note, queue)
+
+    def _resume(
+        self,
+        request: ApprovalRequest,
+        status: ApprovalStatus,
+        approver: str | None,
+        reason: str | None = None,
+        edited_args: dict[str, Any] | None = None,
+    ) -> tuple[PausedTicket, TicketRun]:
+        deps = self._deps
+        paused = deps.store.paused(request.id)
+        if paused is None:
+            raise LookupError(f"no paused ticket waits on {request.id}")
+        answered = request.model_copy(
+            update={
+                "status": status,
+                "approver": _human(approver) if approver else None,
+                "reason": reason,
+                "edited_args": edited_args,
+            }
+        )
+        deps.store.save_approval(answered)
+        trace = Trace(
+            deps.audit_log, deps.clock, deps.policy.mode, request.ticket_id, paused.trace_id
+        )
+        payload: dict[str, Any] = {"request_id": request.id, "status": status.value}
+        if reason is not None:
+            payload["reason"] = reason
+        if edited_args is not None:
+            payload["edited_args"] = edited_args
+        trace.record(AuditStep.approval, payload, actor=_human(approver) if approver else "system")
+        run = self._ticket_run(trace, paused.state.ticket, paused.state.triage)
+        run.actions = list(paused.actions)
+        return paused, run
+
+    def _continue(
+        self, run: TicketRun, paused: PausedTicket, feedback: dict[str, Any]
+    ) -> TicketOutcome:
+        self._deps.store.drop_paused(paused.request_id)
+        state = paused.state.with_turn(Turn(proposal=paused.pending, feedback=feedback))
         return self._resolution_loop(run, state)
+
+    # The Resolution step loop
+
+    def _ticket_run(self, trace: Trace, ticket: Ticket, triage_result: TriageResult) -> TicketRun:
+        deps = self._deps
+        return TicketRun(
+            trace=trace,
+            ticket=ticket,
+            context=ToolContext(estate=deps.estate, clock=deps.clock, current_ticket_id=ticket.id),
+            triage=triage_result,
+        )
 
     def _resolution_loop(self, run: TicketRun, state: ResolutionState) -> TicketOutcome:
         deps = self._deps
@@ -146,15 +246,37 @@ class Orchestrator:
                 return self._finish(run, TicketOutcomeKind.escalation, note, queue)
 
             step = self._run_action(run, decision.to_proposed_action())
-            if step.paused:
-                return self._pause(run)
+            if step.approval is not None:
+                deps.store.save_approval(step.approval)
+                deps.store.save_paused(
+                    PausedTicket(
+                        trace_id=run.trace.trace_id,
+                        request_id=step.approval.id,
+                        state=state,
+                        pending=decision,
+                        actions=run.actions,
+                    )
+                )
+                return self._save(
+                    TicketOutcome(
+                        ticket_id=run.ticket.id,
+                        outcome=TicketOutcomeKind.awaiting_approval,
+                        internal_note=(
+                            f"Paused: {decision.tool} waits on approval request {step.approval.id}."
+                        ),
+                        actions=list(run.actions),
+                    )
+                )
             state = state.with_turn(Turn(proposal=decision, feedback=step.feedback))
 
-    def _run_action(self, run: TicketRun, action: ProposedAction) -> ActionStep:
+    def _run_action(
+        self, run: TicketRun, action: ProposedAction, approved_by: str | None = None
+    ) -> ActionStep:
         """Validate, dry-run, gate, then execute, hold for approval, or deny one action.
 
         Validation and dry-run failures go back to the model as tool errors and never
-        reach the action gate.
+        reach the action gate. ``approved_by`` is set for an approver's edit: if the gate
+        asks for an approval request, the edit already is that approval.
         """
         deps = self._deps
         dry_run: dict[str, Any] = {}
@@ -186,21 +308,18 @@ class Orchestrator:
         )
 
         if decision.outcome is ActionGateOutcome.denial:
-            record = ActionRecord(action=action, decision=decision)
-            run.actions.append(record)
+            run.actions.append(ActionRecord(action=action, decision=decision))
             return ActionStep(
                 feedback={
                     "tool": action.tool,
                     "denied": True,
                     "rule_id": decision.rule_id,
                     "explanation": decision.explanation,
-                },
-                record=record,
+                }
             )
 
-        if decision.outcome is ActionGateOutcome.approval_request:
-            record = ActionRecord(action=action, decision=decision)
-            run.actions.append(record)
+        if decision.outcome is ActionGateOutcome.approval_request and approved_by is None:
+            run.actions.append(ActionRecord(action=action, decision=decision))
             request = ApprovalRequest(
                 id=f"AR-{uuid.uuid4().hex[:8]}",
                 ticket_id=run.ticket.id,
@@ -209,40 +328,31 @@ class Orchestrator:
                 action=action,
                 dry_run=dry_run,
                 risk=tool.risk,
-                triage_confidence=run.triage.confidence if run.triage else 0.0,
+                triage_confidence=run.triage.confidence,
                 rule_id=decision.rule_id,
                 created_at=deps.clock.now(),
                 status=ApprovalStatus.pending,
             )
             run.trace.record(AuditStep.approval, {"request": request.model_dump(mode="json")})
-            return ActionStep(feedback={}, record=record, paused=True)
+            return ActionStep(feedback={}, approval=request)
 
         result = tool.execute(args, run.context)
+        self._record_execution(run, action, result.model_dump(mode="json"))
+        approver = _human(approved_by) if approved_by else None
+        run.actions.append(
+            ActionRecord(action=action, decision=decision, result=result, approver=approver)
+        )
+        return ActionStep(feedback={"tool": action.tool, "ok": result.ok, "output": result.output})
+
+    def _record_execution(
+        self, run: TicketRun, action: ProposedAction, result: dict[str, Any]
+    ) -> None:
         run.trace.record(
             AuditStep.tool,
-            {
-                "tool": action.tool,
-                "args": action.args,
-                "executed": True,
-                "result": result.model_dump(mode="json"),
-            },
-        )
-        record = ActionRecord(action=action, decision=decision, result=result)
-        run.actions.append(record)
-        return ActionStep(
-            feedback={"tool": action.tool, "ok": result.ok, "output": result.output},
-            record=record,
+            {"tool": action.tool, "args": action.args, "executed": True, "result": result},
         )
 
-    def _pause(self, run: TicketRun) -> TicketOutcome:
-        pending = run.actions[-1].action
-        outcome = TicketOutcome(
-            ticket_id=run.ticket.id,
-            outcome=TicketOutcomeKind.awaiting_approval,
-            internal_note=f"Paused: {pending.tool} is waiting for an approval request.",
-            actions=list(run.actions),
-        )
-        return outcome
+    # Ending a ticket
 
     def _finish(
         self, run: TicketRun, kind: TicketOutcomeKind, note: str, queue: str | None = None
@@ -264,4 +374,8 @@ class Orchestrator:
             actions=list(run.actions),
         )
         run.trace.record(AuditStep.outcome, outcome.model_dump(mode="json"))
+        return self._save(outcome)
+
+    def _save(self, outcome: TicketOutcome) -> TicketOutcome:
+        self._deps.store.save_outcome(outcome)
         return outcome
