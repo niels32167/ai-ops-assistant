@@ -1,0 +1,4 @@
+# Policy for the AI Ops Assistant. See docs/reference/policy-spec.md.
+# The ticket gate, action gate and approval settings are added with their issues.
+
+mode: suggest # shadow | suggest | act

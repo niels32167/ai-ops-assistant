@@ -1,0 +1,79 @@
+"""Builders for facade scenario tests.
+
+Every test builds the Assistant the same way the spec describes: a scripted mock LLM,
+the seeded simulated estate, a policy given inline as YAML, an in-memory audit log
+and a controllable clock.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from opsassistant.assistant import Assistant
+from opsassistant.audit.log import InMemoryAuditLog
+from opsassistant.clock import ManualClock
+from opsassistant.llm.mock import MockLLM
+from opsassistant.models import Channel, Ticket
+from opsassistant.policy.config import PolicyConfig
+from opsassistant.tools.simulated_env import SimulatedEstate
+
+START = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
+
+DEFAULT_POLICY_YAML = """
+mode: act
+"""
+
+
+def make_ticket(**overrides: Any) -> Ticket:
+    fields: dict[str, Any] = {
+        "id": "T-2001",
+        "created_at": START,
+        "requester": "u-1003",
+        "subject": "Disk almost full on app-test-01",
+        "body": "Monitoring says /var is at 93% on app-test-01.",
+        "channel": Channel.portal,
+        "language": "en",
+    }
+    fields.update(overrides)
+    return Ticket(**fields)
+
+
+def triage_output(**overrides: Any) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "category": "infrastructure",
+        "priority": "P3",
+        "confidence": 0.92,
+        "needs_human": False,
+        "rationale": "Disk space alert on a test host.",
+        "suggested_runbook_ids": ["RB-002"],
+    }
+    output.update(overrides)
+    return output
+
+
+def hand_back_output(**overrides: Any) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "kind": "hand_back",
+        "note": "Disk usage on app-test-01 needs a look; RB-002 applies.",
+        "cited_chunk_ids": ["RB-002#Checks"],
+    }
+    output.update(overrides)
+    return output
+
+
+class Harness:
+    """An Assistant plus direct handles on its injected collaborators."""
+
+    def __init__(self, policy_yaml: str = DEFAULT_POLICY_YAML) -> None:
+        self.llm = MockLLM()
+        self.estate = SimulatedEstate.seeded()
+        self.audit_log = InMemoryAuditLog()
+        self.clock = ManualClock(START)
+        self.assistant = Assistant(
+            llm=self.llm,
+            estate=self.estate,
+            policy=PolicyConfig.from_yaml(policy_yaml),
+            audit_log=self.audit_log,
+            clock=self.clock,
+        )

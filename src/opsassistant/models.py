@@ -1,0 +1,195 @@
+"""The data model from docs/reference/architecture-spec.md, section 2.
+
+All models reject unknown fields, so model output with extra or misspelled keys fails
+validation instead of being silently accepted.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StrictModel(BaseModel):
+    """Base for every schema: unknown fields are rejected and instances are immutable."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Category(StrEnum):
+    access = "access"
+    hardware = "hardware"
+    software = "software"
+    network = "network"
+    infrastructure = "infrastructure"
+    security = "security"
+    hr = "hr"
+    legal = "legal"
+    other = "other"
+
+
+class Priority(StrEnum):
+    P1 = "P1"
+    P2 = "P2"
+    P3 = "P3"
+    P4 = "P4"
+
+
+class Channel(StrEnum):
+    email = "email"
+    portal = "portal"
+    chat = "chat"
+    monitoring = "monitoring"
+
+
+class Mode(StrEnum):
+    shadow = "shadow"
+    suggest = "suggest"
+    act = "act"
+
+
+class RiskLevel(StrEnum):
+    read = "read"
+    low = "low"
+    medium = "medium"
+    high = "high"
+
+
+class Visibility(StrEnum):
+    internal = "internal"
+    public = "public"
+
+
+class Ticket(StrictModel):
+    id: str
+    created_at: datetime
+    requester: str = Field(description="Pseudonymised user ID, or 'monitoring'.")
+    subject: str
+    body: str = Field(description="Untrusted text.")
+    channel: Channel
+    language: str
+
+
+class TriageResult(StrictModel):
+    category: Category
+    priority: Priority
+    confidence: float = Field(ge=0.0, le=1.0, description="The triage confidence.")
+    needs_human: bool
+    rationale: str
+    suggested_runbook_ids: list[str] = Field(default_factory=list)
+
+
+class TicketGateOutcome(StrEnum):
+    proceed = "proceed"
+    escalation = "escalation"
+
+
+class TicketGateDecision(StrictModel):
+    outcome: TicketGateOutcome
+    queue: str | None = None
+    rule_id: str
+    explanation: str
+
+
+class RunbookChunk(StrictModel):
+    chunk_id: str = Field(description="<runbook_id>#<section>")
+    runbook_id: str
+    title: str
+    section: str
+    text: str
+    systems: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    owner: str
+    last_reviewed: date
+
+
+class ProposedAction(StrictModel):
+    tool: str
+    args: dict[str, Any]
+    reason: str
+    source_chunk_ids: list[str] = Field(default_factory=list)
+
+
+class ActionGateOutcome(StrEnum):
+    allowed = "allowed"
+    approval_request = "approval_request"
+    denial = "denial"
+
+
+class ActionGateDecision(StrictModel):
+    outcome: ActionGateOutcome
+    rule_id: str
+    capped_by_mode: bool
+    explanation: str
+
+
+class ApprovalStatus(StrEnum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    edited = "edited"
+    timed_out = "timed_out"
+
+
+class ApprovalRequest(StrictModel):
+    id: str
+    ticket_id: str
+    action: ProposedAction
+    dry_run: dict[str, Any]
+    status: ApprovalStatus
+    approver: str | None = Field(default=None, description="human:<id>; never the requester.")
+    reason: str | None = Field(default=None, description="Required for rejections.")
+
+
+class ToolResult(StrictModel):
+    ok: bool
+    output: dict[str, Any]
+
+
+class ActionRecord(StrictModel):
+    """One proposed action on a ticket, with its action-gate decision and result."""
+
+    action: ProposedAction
+    decision: ActionGateDecision
+    result: ToolResult | None = None
+
+
+class TicketOutcomeKind(StrEnum):
+    hand_back = "hand_back"
+    escalation = "escalation"
+
+
+class TicketOutcome(StrictModel):
+    ticket_id: str
+    outcome: TicketOutcomeKind
+    queue: str | None = None
+    internal_note: str
+    actions: list[ActionRecord] = Field(default_factory=list)
+
+
+class AuditStep(StrEnum):
+    intake = "intake"
+    triage = "triage"
+    ticket_gate = "ticket_gate"
+    retrieval = "retrieval"
+    proposal = "proposal"
+    dry_run = "dry_run"
+    action_gate = "action_gate"
+    approval = "approval"
+    tool = "tool"
+    outcome = "outcome"
+
+
+class AuditEvent(StrictModel):
+    ts: datetime
+    trace_id: str
+    ticket_id: str
+    step: AuditStep
+    mode: Mode
+    actor: str = Field(description="system, llm:<model> or human:<id>")
+    model: str | None = None
+    prompt_version: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
