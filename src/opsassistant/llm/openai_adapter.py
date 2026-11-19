@@ -1,10 +1,14 @@
 """The OpenAI-family adapter (ADR-0001): Azure OpenAI and OpenAI.
 
-Both speak the same Chat Completions API through the same SDK; only the client
-differs (endpoint, API version and credentials). For Azure, the model is the
-deployment name. This is the only module that imports the openai SDK.
+Both speak the same Responses API through the same SDK; only the client differs
+(endpoint, API version and credentials). For Azure, the model is the deployment name,
+and the API version must be one that has the Responses API. This is the only module
+that imports the openai SDK.
 
-- Triage asks for structured output (`response_format` with our JSON schema).
+The Responses API, not Chat Completions: reasoning models refuse function tools on
+Chat Completions. Responses are not stored on the provider's side (store=False).
+
+- Triage asks for structured output (`text.format` with our JSON schema).
 - The Resolution step offers the registry's tools. An action is a tool call (parallel
   calls are off); a hand-back or an escalation request is JSON text. See tool_calls.py.
 - The SDK does not retry: complete_structured owns retries and backoff.
@@ -20,7 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import openai
-from openai.types.chat import ChatCompletion
+from openai.types.responses import Response
 
 from opsassistant.llm.interface import (
     LLMRequest,
@@ -33,7 +37,7 @@ from opsassistant.llm.interface import (
 )
 from opsassistant.llm.tool_calls import action_output, json_text, tool_input_schema
 
-MAX_COMPLETION_TOKENS = 16_000
+MAX_OUTPUT_TOKENS = 16_000
 DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
@@ -50,12 +54,12 @@ class OpenAIAdapter:
         client: openai.OpenAI,
         model: str,
         price: Price,
-        max_completion_tokens: int = MAX_COMPLETION_TOKENS,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> None:
         self._client = client
         self._model = model
         self._price = price
-        self._max_completion_tokens = max_completion_tokens
+        self._max_output_tokens = max_output_tokens
 
     @classmethod
     def from_env(cls, provider: str, environ: Mapping[str, str] | None = None) -> OpenAIAdapter:
@@ -92,41 +96,47 @@ class OpenAIAdapter:
     def complete(self, request: LLMRequest) -> RawCompletion:
         response = self._send(request)
         usage = (
-            self._price.usage(response.usage.prompt_tokens, response.usage.completion_tokens)
+            self._price.usage(response.usage.input_tokens, response.usage.output_tokens)
             if response.usage
             else self._price.usage(0, 0)
         )
-        choice = response.choices[0]
-        message = choice.message
-        if message.refusal or choice.finish_reason == "content_filter":
-            raise ModelRefusalError(choice.finish_reason, usage)
-        for call in message.tool_calls or []:
-            if call.type != "function":
-                continue
-            try:
-                arguments = json.loads(call.function.arguments)
-            except json.JSONDecodeError:
-                # Not even JSON: hand the raw text on, so validation fails and the
-                # model gets the error back.
-                return RawCompletion(output=call.function.arguments, usage=usage)
-            return RawCompletion(output=action_output(call.function.name, arguments), usage=usage)
-        return RawCompletion(output=json_text(message.content or ""), usage=usage)
+        incomplete = response.incomplete_details
+        if incomplete is not None and incomplete.reason == "content_filter":
+            raise ModelRefusalError("content_filter", usage)
+        texts: list[str] = []
+        for item in response.output:
+            if item.type == "function_call":
+                try:
+                    arguments = json.loads(item.arguments)
+                except json.JSONDecodeError:
+                    # Not even JSON: hand the raw text on, so validation fails and the
+                    # model gets the error back.
+                    return RawCompletion(output=item.arguments, usage=usage)
+                return RawCompletion(output=action_output(item.name, arguments), usage=usage)
+            if item.type == "message":
+                for part in item.content:
+                    if part.type == "refusal":
+                        raise ModelRefusalError("refusal", usage)
+                    texts.append(part.text)
+        return RawCompletion(output=json_text("".join(texts)), usage=usage)
 
-    def _send(self, request: LLMRequest) -> ChatCompletion:
-        messages: list[Any] = [{"role": m.role, "content": m.content} for m in request.messages]
+    def _send(self, request: LLMRequest) -> Response:
+        instructions = "\n\n".join(m.content for m in request.messages if m.role == "system")
+        turns: list[Any] = [
+            {"role": m.role, "content": m.content} for m in request.messages if m.role != "system"
+        ]
         tools: Any = openai.omit
         tool_choice: Any = openai.omit
         parallel_tool_calls: Any = openai.omit
-        response_format: Any = openai.omit
+        text: Any = openai.omit
         if request.tools:
             tools = [
                 {
                     "type": "function",
-                    "function": {
-                        "name": spec.name,
-                        "description": spec.description,
-                        "parameters": tool_input_schema(spec.input_schema),
-                    },
+                    "name": spec.name,
+                    "description": spec.description,
+                    "parameters": tool_input_schema(spec.input_schema),
+                    "strict": False,
                 }
                 for spec in request.tools
             ]
@@ -135,23 +145,25 @@ class OpenAIAdapter:
         elif request.output_schema is not None:
             # Not strict: strict mode needs every field required, and our validation
             # is the real check anyway (ADR-0005).
-            response_format = {
-                "type": "json_schema",
-                "json_schema": {
+            text = {
+                "format": {
+                    "type": "json_schema",
                     "name": request.prompt.name,
                     "schema": request.output_schema,
                     "strict": False,
-                },
+                }
             }
         try:
-            return self._client.chat.completions.create(
+            return self._client.responses.create(
                 model=self._model,
-                messages=messages,
-                max_completion_tokens=self._max_completion_tokens,
+                instructions=instructions or openai.omit,
+                input=turns,
+                max_output_tokens=self._max_output_tokens,
                 tools=tools,
                 tool_choice=tool_choice,
                 parallel_tool_calls=parallel_tool_calls,
-                response_format=response_format,
+                text=text,
+                store=False,
             )
         except openai.APIConnectionError as error:  # includes timeouts
             raise LLMUnavailableError(f"{type(error).__name__}: {error}") from error

@@ -1,34 +1,38 @@
 {
-  "id": "chatcmpl-tool",
-  "object": "chat.completion",
-  "created": 1763540000,
+  "id": "resp_tool",
+  "object": "response",
+  "created_at": 1763540000,
+  "status": "completed",
   "model": "test-model",
-  "choices": [
+  "output": [
     {
-      "index": 0,
-      "message": {
-        "role": "assistant",
-        "content": null,
-        "refusal": null,
-        "tool_calls": [
-          {
-            "id": "call_disk",
-            "type": "function",
-            "function": {
-              "name": "check_disk_usage",
-              "arguments": "{\"host\": \"app-test-01\", \"reason\": \"RB-002 starts by checking usage.\", \"source_chunk_ids\": [\"RB-002#checks\"]}"
-            }
-          }
-        ],
-        "annotations": []
-      },
-      "finish_reason": "tool_calls",
-      "logprobs": null
+      "type": "reasoning",
+      "id": "rs_01",
+      "summary": []
+    },
+    {
+      "type": "function_call",
+      "id": "fc_01",
+      "call_id": "call_disk",
+      "name": "check_disk_usage",
+      "status": "completed",
+      "arguments": "{\"host\": \"app-test-01\", \"reason\": \"RB-002 starts by checking usage.\", \"source_chunk_ids\": [\"RB-002#checks\"]}"
     }
   ],
+  "incomplete_details": null,
+  "error": null,
+  "parallel_tool_calls": false,
+  "tool_choice": "auto",
+  "tools": [],
   "usage": {
-    "prompt_tokens": 2400,
-    "completion_tokens": 140,
+    "input_tokens": 2400,
+    "input_tokens_details": {
+      "cached_tokens": 0
+    },
+    "output_tokens": 140,
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    },
     "total_tokens": 2540
   }
 }

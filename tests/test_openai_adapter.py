@@ -1,8 +1,9 @@
 """Issue 15: contract tests for the OpenAI-family adapter (Azure OpenAI and OpenAI).
 
 The same cases as the Anthropic contract tests. Each runs once with the OpenAI client
-and once with the Azure OpenAI client: the API is the same, only the endpoint and the
-credentials differ. The real SDK talks to a mock HTTP transport; no test makes a live call.
+and once with the Azure OpenAI client: both use the Responses API, only the endpoint
+and the credentials differ. The real SDK talks to a mock HTTP transport; no test makes
+a live call.
 """
 
 from __future__ import annotations
@@ -78,12 +79,13 @@ def test_a_structured_triage_result(client_kind: str) -> None:
 
     assert result.value.category is Category.infrastructure
     body = api.body()
-    assert body["messages"][0] == {"role": "system", "content": TRIAGE_PROMPT.text}
-    assert body["messages"][1]["role"] == "user"
-    response_format = body["response_format"]
-    assert response_format["type"] == "json_schema"
-    assert response_format["json_schema"]["name"] == "triage"
-    assert "category" in response_format["json_schema"]["schema"]["properties"]
+    assert body["instructions"] == TRIAGE_PROMPT.text
+    assert [m["role"] for m in body["input"]] == ["user"]
+    output_format = body["text"]["format"]
+    assert output_format["type"] == "json_schema"
+    assert output_format["name"] == "triage"
+    assert "category" in output_format["schema"]["properties"]
+    assert body["store"] is False  # the redacted ticket is not kept by the provider
     assert "tools" not in body
 
 
@@ -94,13 +96,11 @@ def test_the_endpoint_follows_the_client(client_kind: str) -> None:
     triage(adapter(api, client_kind, model="ops-deployment"), make_ticket(), sleep)
 
     url = api.requests[0].url
+    assert url.path.endswith("/responses")
+    assert api.body()["model"] == "ops-deployment"
     if client_kind == "azure_openai":
         assert str(url).startswith(AZURE_ENDPOINT)
-        assert url.path == "/openai/deployments/ops-deployment/chat/completions"
         assert url.params["api-version"] == "2024-10-21"
-    else:
-        assert url.path.endswith("/chat/completions")
-        assert api.body()["model"] == "ops-deployment"
 
 
 # The Resolution step
@@ -122,13 +122,13 @@ def test_a_tool_call_becomes_a_proposed_action(client_kind: str) -> None:
     assert action.source_chunk_ids == ["RB-002#checks"]
 
     body = api.body()
-    assert [t["function"]["name"] for t in body["tools"]] == [s.name for s in specs]
-    disk = next(t for t in body["tools"] if t["function"]["name"] == "check_disk_usage")
-    properties = disk["function"]["parameters"]["properties"]
-    assert set(properties) == {"host", "reason", "source_chunk_ids"}
+    assert [t["name"] for t in body["tools"]] == [s.name for s in specs]
+    disk = next(t for t in body["tools"] if t["name"] == "check_disk_usage")
+    assert disk["type"] == "function"
+    assert set(disk["parameters"]["properties"]) == {"host", "reason", "source_chunk_ids"}
     assert body["tool_choice"] == "auto"
     assert body["parallel_tool_calls"] is False
-    assert "response_format" not in body
+    assert "text" not in body
 
 
 def test_a_hand_back_comes_back_as_json_text(client_kind: str) -> None:
@@ -154,7 +154,7 @@ def test_invalid_output_surfaces_as_a_validation_failure(client_kind: str) -> No
 
     assert len(api.requests) == 2
     retry = api.body()
-    assert [m["role"] for m in retry["messages"]] == ["system", "user", "assistant", "user"]
+    assert [m["role"] for m in retry["input"]] == ["user", "assistant", "user"]
     assert raised.value.usage.input_tokens == 2200
 
 
@@ -263,7 +263,7 @@ def test_the_request_carries_no_sampling_settings(client_kind: str) -> None:
 
     body = api.body()
     assert "temperature" not in body
-    assert body["max_completion_tokens"] > 0
+    assert body["max_output_tokens"] > 0
     assert json.dumps(body).count("test-key") == 0
 
 
