@@ -147,7 +147,7 @@ ai-ops-assistant/
 │   └── cli.py                ← run, approvals, eval (HTTP API later)
 ├── config/                   ← policy.yaml, settings
 ├── data/                     ← synthetic runbooks & tickets
-├── evals/                    ← golden datasets + eval runner
+├── evals/                    ← labelled dataset, thresholds, scorecards
 ├── tests/                    ← unit tests
 └── .github/workflows/        ← CI: lint, test, eval gate
 ```

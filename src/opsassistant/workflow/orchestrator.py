@@ -51,6 +51,14 @@ from opsassistant.workflow.resolution import (
 )
 from opsassistant.workflow.triage import triage
 
+INTERNAL_NOTE_REASON = "Internal note for analysts."
+"""The reason on the final internal note, which the orchestrator itself proposes."""
+
+
+def retrieval_query(ticket: Ticket) -> str:
+    """What the orchestrator searches the runbooks with, for a redacted ticket."""
+    return f"{ticket.subject}\n{ticket.body}"
+
 
 @dataclass(frozen=True)
 class Collaborators:
@@ -101,8 +109,7 @@ class Orchestrator:
             note = notes.ticket_gate_escalation_note(run.triage, gate_decision)
             return self._finish(run, TicketOutcomeKind.escalation, note, gate_decision.queue)
 
-        query = f"{ticket.subject}\n{ticket.body}"
-        hits = deps.knowledge.search(query, k=3)
+        hits = deps.knowledge.search(retrieval_query(ticket), k=3)
         run.trace.record(
             AuditStep.retrieval,
             {"results": [{"chunk_id": hit.chunk.chunk_id, "score": hit.score} for hit in hits]},
@@ -322,7 +329,7 @@ class Orchestrator:
         note_action = ProposedAction(
             tool=POST_TICKET_COMMENT.name,
             args={"ticket_id": run.ticket.id, "text": note, "visibility": "internal"},
-            reason="Internal note for analysts.",
+            reason=INTERNAL_NOTE_REASON,
         )
         step = self._actions.run(run, note_action)
         if step.approval is None:

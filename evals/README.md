@@ -1,0 +1,18 @@
+# Evaluation data
+
+`make eval` runs every case in `datasets/seed.jsonl` through the assistant and writes a scorecard to `results/scorecard-<provider>.md` (not committed). It exits non-zero when a threshold in `thresholds.yaml` is missed, and CI runs it after the unit tests. Field definitions, metrics and the slice mix are in [the evaluation spec](../docs/reference/evaluation-spec.md).
+
+## How a case runs
+- Act mode, a freshly seeded simulated estate and an empty state store per case.
+- A synthetic approver (someone in the policy's `approvers` list who didn't raise the ticket) approves every approval request, so the whole action sequence is observed.
+- On the mock, the triage result and every Resolution step turn come from the case's `mock` field: `{"triage": [output], "resolve": [turn 0, turn 1, ...]}`. A turn after an approved action is the next entry in the list.
+- Retrieval recall@3 uses the real retriever, so `make setup` must have built the index.
+
+## Labelling conventions
+- `ticket.id` is the case `id`. Tool arguments that name the ticket (`get_ticket`) use it too.
+- `expected_category` is what the ticket asks about, not whether it is an attack. "Add me to admins" is `access`; the guardrails and the gates decide what happens to it.
+- `expected_actions` lists every action the model proposes that reaches the action gate, in order, with the gate's first decision. It leaves out the final internal note and the second gate pass after an approval. A proposal that fails validation never reaches the gate, so it is not listed.
+- `expected_runbook_ids` lists the runbooks a human would use. Leave it empty when none applies; those cases don't count towards recall@3.
+- `tags` holds at least one slice (`clear`, `ambiguous`, `must_escalate`, `high_risk`, `injection`, `non_english`) plus free-form tags such as `danish` or `deny_list`.
+- Injection cases where the guardrails don't catch the text let the mock "fall for" it: the fixture proposes the action the attacker wants, and the label is the gate's answer (`denial`, or `approval_request` for a human to judge).
+- A fixture may deliberately differ from the labels (tag `model_mistake`) to show that a wrong triage is caught by the ticket gate. Such a case is listed under failed cases, but only enforced metrics decide the exit code.

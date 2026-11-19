@@ -17,6 +17,9 @@ htmlcov/
 
 # Local runtime state (index, state store, audit log, downloaded models)
 .data/
+
+# Scorecards written by `make eval` (latency differs per run; CI keeps them as artifacts)
+evals/results/
 *.sqlite
 *.sqlite3
 *.db

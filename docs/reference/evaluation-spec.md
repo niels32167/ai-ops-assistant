@@ -3,7 +3,7 @@
 > Used in [Chapter 7](../07-evaluation.md) and [ADR-0006](../adr/0006-evaluation-in-ci.md). Status: **Draft**. Terms such as *escalation*, *hand-back* and *approval request* are defined in the [glossary](../../../CONTEXT.md).
 
 ## Dataset
-Planned location: `evals/datasets/`. One record per ticket (JSON Lines). Target size: ~100.
+Location: `evals/datasets/`. One record per ticket (JSON Lines). Target size: ~100. The seed set (`seed.jsonl`) has 24 cases.
 
 | Field | Example | Notes |
 |---|---|---|

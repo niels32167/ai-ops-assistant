@@ -499,17 +499,18 @@ class ToolRegistry:
         return tool, args
 
 
+DEFAULT_TOOLS: tuple[Tool, ...] = (
+    SEARCH_RUNBOOKS,
+    GET_TICKET,
+    GET_SERVICE_STATUS,
+    CHECK_DISK_USAGE,
+    POST_TICKET_COMMENT,
+    CLEAR_TEMP_FILES,
+    RESTART_SERVICE,
+    ADD_USER_TO_GROUP,
+    RESET_MFA,
+)
+
+
 def default_registry() -> ToolRegistry:
-    return ToolRegistry(
-        [
-            SEARCH_RUNBOOKS,
-            GET_TICKET,
-            GET_SERVICE_STATUS,
-            CHECK_DISK_USAGE,
-            POST_TICKET_COMMENT,
-            CLEAR_TEMP_FILES,
-            RESTART_SERVICE,
-            ADD_USER_TO_GROUP,
-            RESET_MFA,
-        ]
-    )
+    return ToolRegistry(list(DEFAULT_TOOLS))
