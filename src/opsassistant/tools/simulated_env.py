@@ -32,6 +32,10 @@ class Host:
     disk_used_mb: int
     temp_files: dict[str, TempFiles] = field(default_factory=dict)
     """Temp folders the assistant may clear, keyed by path."""
+    reachable: bool = True
+    """Fault injection: an unreachable host fails every tool call."""
+    broken_services: set[str] = field(default_factory=set)
+    """Fault injection: these services fail to start when restarted."""
 
     @property
     def disk_used_percent(self) -> int:

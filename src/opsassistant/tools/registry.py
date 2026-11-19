@@ -100,6 +100,12 @@ def _check_user(user_id: str, ctx: ToolContext) -> None:
         raise ToolError(f"user '{user_id}' is not a known user.")
 
 
+def _unreachable(host: str, ctx: ToolContext) -> ToolResult | None:
+    if ctx.estate.state.hosts[host].reachable:
+        return None
+    return ToolResult(ok=False, output={"host": host, "error": f"host {host} is unreachable"})
+
+
 def _host_target(host: str, ctx: ToolContext) -> ActionTarget:
     return ActionTarget(env=ctx.estate.state.hosts[host].env, hosts=[host])
 
@@ -154,6 +160,8 @@ def _check_service(args: GetServiceStatusArgs, ctx: ToolContext) -> None:
 
 
 def _get_service_status(args: GetServiceStatusArgs, ctx: ToolContext) -> ToolResult:
+    if failure := _unreachable(args.host, ctx):
+        return failure
     host = ctx.estate.state.hosts[args.host]
     return ToolResult(
         ok=True,
@@ -185,6 +193,8 @@ class CheckDiskUsageArgs(ToolArgs):
 
 
 def _check_disk_usage(args: CheckDiskUsageArgs, ctx: ToolContext) -> ToolResult:
+    if failure := _unreachable(args.host, ctx):
+        return failure
     host = ctx.estate.state.hosts[args.host]
     return ToolResult(
         ok=True,
@@ -274,6 +284,8 @@ def _clear_temp_files_dry_run(args: ClearTempFilesArgs, ctx: ToolContext) -> dic
 
 
 def _clear_temp_files(args: ClearTempFilesArgs, ctx: ToolContext) -> ToolResult:
+    if failure := _unreachable(args.host, ctx):
+        return failure
     host = ctx.estate.state.hosts[args.host]
     temp = host.temp_files[args.path]
     freed = temp.size_mb
@@ -322,7 +334,20 @@ def _restart_service_dry_run(args: RestartServiceArgs, ctx: ToolContext) -> dict
 
 
 def _restart_service(args: RestartServiceArgs, ctx: ToolContext) -> ToolResult:
+    if failure := _unreachable(args.host, ctx):
+        return failure
     host = ctx.estate.state.hosts[args.host]
+    if args.service in host.broken_services:
+        host.services[args.service] = "failed"
+        return ToolResult(
+            ok=False,
+            output={
+                "host": host.name,
+                "service": args.service,
+                "status": "failed",
+                "error": f"{args.service} failed to start (exit code 1)",
+            },
+        )
     host.services[args.service] = "running"
     return ToolResult(
         ok=True, output={"host": host.name, "service": args.service, "status": "running"}

@@ -8,6 +8,7 @@ approval request can be stored and resumed later.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, RootModel
@@ -17,6 +18,7 @@ from opsassistant.llm.interface import (
     LLMResult,
     Message,
     ToolSpec,
+    Usage,
     complete_structured,
 )
 from opsassistant.models import (
@@ -83,6 +85,21 @@ class ResolutionState(StrictModel):
         return self.model_copy(update={"turns": (*self.turns, turn)})
 
 
+class Budget(StrictModel):
+    """What one ticket has used so far, checked against the limits."""
+
+    steps: int = 0
+    tokens: int = 0
+    cost_usd: float = 0.0
+
+    def plus(self, usage: Usage, steps: int = 0) -> Budget:
+        return Budget(
+            steps=self.steps + steps,
+            tokens=self.tokens + usage.input_tokens + usage.output_tokens,
+            cost_usd=self.cost_usd + usage.cost_usd,
+        )
+
+
 class Ending(StrictModel):
     """How a ticket ends once its internal note is through the action gate."""
 
@@ -99,6 +116,7 @@ class PausedTicket(StrictModel):
     state: ResolutionState
     pending: ProposeAction
     actions: list[ActionRecord]
+    budget: Budget
     ending: Ending | None = None
     """Set when the pending action is the final internal note (e.g. in suggest mode):
     answering the request ends the ticket instead of resuming the Resolution step."""
@@ -123,6 +141,11 @@ def render_messages(state: ResolutionState) -> tuple[Message, ...]:
 
 
 def resolve(
-    llm: LLMAdapter, state: ResolutionState, tools: tuple[ToolSpec, ...]
+    llm: LLMAdapter,
+    state: ResolutionState,
+    tools: tuple[ToolSpec, ...],
+    sleep: Callable[[float], None],
 ) -> LLMResult[ResolveOutput]:
-    return complete_structured(llm, PROMPT.ref, render_messages(state), ResolveOutput, tools)
+    return complete_structured(
+        llm, PROMPT.ref, render_messages(state), ResolveOutput, tools, sleep=sleep
+    )

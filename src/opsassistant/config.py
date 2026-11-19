@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from opsassistant.policy.config import PolicyConfig
@@ -18,3 +19,28 @@ def load_policy(path: Path, environ: Mapping[str, str] | None = None) -> PolicyC
     if mode:
         policy = PolicyConfig.model_validate({**policy.model_dump(), "mode": mode})
     return policy
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Hard limits per ticket. Exceeding one stops the ticket and escalates it."""
+
+    max_steps: int = 8
+    """Resolution step turns."""
+    max_tokens_per_ticket: int = 20_000
+    max_cost_per_ticket: float = 0.05
+    """In US dollars."""
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> Limits:
+        environ = os.environ if environ is None else environ
+        default = cls()
+        return cls(
+            max_steps=int(environ.get("MAX_STEPS", default.max_steps)),
+            max_tokens_per_ticket=int(
+                environ.get("MAX_TOKENS_PER_TICKET", default.max_tokens_per_ticket)
+            ),
+            max_cost_per_ticket=float(
+                environ.get("MAX_COST_PER_TICKET", default.max_cost_per_ticket)
+            ),
+        )

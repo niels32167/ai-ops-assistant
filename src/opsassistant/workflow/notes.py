@@ -11,7 +11,9 @@ import json
 from opsassistant.models import ActionRecord, TicketGateDecision, TriageResult
 
 
-def _triage_line(triage: TriageResult) -> str:
+def _triage_line(triage: TriageResult | None) -> str:
+    if triage is None:
+        return "Triage: not available."
     return (
         f"Triage: {triage.category.value}, {triage.priority.value}, "
         f"triage confidence {triage.confidence:.2f}."
@@ -55,12 +57,12 @@ def ticket_gate_escalation_note(triage: TriageResult, decision: TicketGateDecisi
     )
 
 
-def requested_escalation_note(
-    triage: TriageResult, queue: str, reason: str, actions: list[ActionRecord]
+def escalation_note(
+    triage: TriageResult | None, queue: str, reason: str, actions: list[ActionRecord]
 ) -> str:
     return "\n".join(
         [
-            f"Escalated to {queue} at the Resolution step's request.",
+            f"Escalated to {queue}.",
             f"Reason: {reason}",
             _triage_line(triage),
             *_action_lines(actions),

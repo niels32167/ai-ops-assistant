@@ -212,6 +212,7 @@ class AuditStep(StrEnum):
     action_gate = "action_gate"
     approval = "approval"
     tool = "tool"
+    error = "error"
     outcome = "outcome"
 
 

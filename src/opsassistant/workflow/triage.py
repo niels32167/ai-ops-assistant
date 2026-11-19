@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from opsassistant.llm.interface import LLMAdapter, LLMResult, Message, complete_structured
 from opsassistant.models import Ticket, TriageResult
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
@@ -22,9 +24,11 @@ def render_ticket(ticket: Ticket) -> str:
     )
 
 
-def triage(llm: LLMAdapter, ticket: Ticket) -> LLMResult[TriageResult]:
+def triage(
+    llm: LLMAdapter, ticket: Ticket, sleep: Callable[[float], None]
+) -> LLMResult[TriageResult]:
     messages = (
         Message(role="system", content=PROMPT.text),
         Message(role="user", content=render_ticket(ticket)),
     )
-    return complete_structured(llm, PROMPT.ref, messages, TriageResult)
+    return complete_structured(llm, PROMPT.ref, messages, TriageResult, sleep=sleep)

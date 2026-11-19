@@ -20,8 +20,9 @@ from typing import Any
 from opsassistant.audit.log import AuditLog
 from opsassistant.audit.trace import Trace
 from opsassistant.clock import Clock
+from opsassistant.config import Limits
 from opsassistant.guardrails import guard
-from opsassistant.llm.interface import LLMAdapter
+from opsassistant.llm.interface import InvalidModelOutputError, LLMAdapter, LLMUnavailableError
 from opsassistant.models import (
     ActionGateOutcome,
     ActionRecord,
@@ -47,6 +48,7 @@ from opsassistant.tools.registry import (
 from opsassistant.tools.simulated_env import SimulatedEstate
 from opsassistant.workflow import notes
 from opsassistant.workflow.resolution import (
+    Budget,
     Ending,
     EscalationRequest,
     HandBack,
@@ -68,6 +70,7 @@ class Collaborators:
     clock: Clock
     tools: ToolRegistry
     store: StateStore
+    limits: Limits
 
 
 @dataclass
@@ -78,6 +81,8 @@ class ActionStep:
     """What goes back to the model on its next turn."""
     approval: ApprovalRequest | None = None
     """Set when the action is held for a human; the ticket pauses."""
+    failure: str | None = None
+    """Set when a write failed during execution; the ticket stops and is escalated."""
 
 
 @dataclass
@@ -87,8 +92,9 @@ class TicketRun:
     trace: Trace
     ticket: Ticket
     context: ToolContext
-    triage: TriageResult
+    triage: TriageResult | None = None
     actions: list[ActionRecord] = field(default_factory=list)
+    budget: Budget = field(default_factory=Budget)
 
     def summary(self) -> str:
         body = self.ticket.body if len(self.ticket.body) <= 200 else self.ticket.body[:200] + "..."
@@ -97,6 +103,12 @@ class TicketRun:
 
 def _human(approver: str) -> str:
     return f"human:{approver}"
+
+
+def _describe_llm_error(error: InvalidModelOutputError | LLMUnavailableError) -> str:
+    if isinstance(error, InvalidModelOutputError):
+        return f"The model returned invalid output twice for {error.prompt.id}."
+    return f"The LLM provider was unavailable after retries: {error}"
 
 
 class Orchestrator:
@@ -120,9 +132,14 @@ class Orchestrator:
             },
         )
 
-        triaged = triage(deps.llm, ticket)
+        run = self._ticket_run(trace, ticket)
+        try:
+            triaged = triage(deps.llm, ticket, deps.clock.sleep)
+        except (InvalidModelOutputError, LLMUnavailableError) as error:
+            return self._stop(run, _describe_llm_error(error))
         trace.record_llm(AuditStep.triage, triaged)
-        run = self._ticket_run(trace, ticket, triaged.value)
+        run.triage = triaged.value
+        run.budget = run.budget.plus(triaged.usage)
 
         gate_decision = ticket_gate.decide(run.triage, guarded.flags, deps.policy.ticket_gate)
         trace.record(AuditStep.ticket_gate, gate_decision.model_dump(mode="json"))
@@ -147,6 +164,9 @@ class Orchestrator:
             run.actions[-1] = run.actions[-1].model_copy(
                 update={"result": result, "approver": _human(approver)}
             )
+            if not result.ok and tool.is_write:
+                self._deps.store.drop_paused(paused.request_id)
+                return self._stop(run, self._write_failure(action, result.output))
             feedback = {"tool": action.tool, "ok": result.ok, "output": result.output}
         return self._continue(run, paused, feedback)
 
@@ -160,6 +180,9 @@ class Orchestrator:
         paused, run = self._resume(request, ApprovalStatus.edited, approver, edited_args=args)
         action = paused.pending.to_proposed_action().model_copy(update={"args": args})
         step = self._run_action(run, action, approved_by=approver)
+        if step.failure is not None:
+            self._deps.store.drop_paused(paused.request_id)
+            return self._stop(run, step.failure)
         feedback = {"edited_by_approver": True, "args": args, **step.feedback}
         return self._continue(run, paused, feedback)
 
@@ -181,7 +204,7 @@ class Orchestrator:
                 note=f"{paused.ending.note}\n{reason}",
             )
             return self._complete(run, ending)
-        note = notes.requested_escalation_note(run.triage, queue, reason, run.actions)
+        note = notes.escalation_note(run.triage, queue, reason, run.actions)
         return self._finish(run, TicketOutcomeKind.escalation, note, queue)
 
     def _resume(
@@ -214,8 +237,10 @@ class Orchestrator:
         if edited_args is not None:
             payload["edited_args"] = edited_args
         trace.record(AuditStep.approval, payload, actor=_human(approver) if approver else "system")
-        run = self._ticket_run(trace, paused.state.ticket, paused.state.triage)
+        run = self._ticket_run(trace, paused.state.ticket)
+        run.triage = paused.state.triage
         run.actions = list(paused.actions)
+        run.budget = paused.budget
         return paused, run
 
     def _continue(
@@ -229,20 +254,39 @@ class Orchestrator:
 
     # The Resolution step loop
 
-    def _ticket_run(self, trace: Trace, ticket: Ticket, triage_result: TriageResult) -> TicketRun:
+    def _ticket_run(self, trace: Trace, ticket: Ticket) -> TicketRun:
         deps = self._deps
         return TicketRun(
             trace=trace,
             ticket=ticket,
             context=ToolContext(estate=deps.estate, clock=deps.clock, current_ticket_id=ticket.id),
-            triage=triage_result,
         )
 
     def _resolution_loop(self, run: TicketRun, state: ResolutionState) -> TicketOutcome:
         deps = self._deps
+        limits = deps.limits
         while True:
-            resolved = resolve(deps.llm, state, deps.tools.specs())
+            if run.budget.steps >= limits.max_steps:
+                return self._stop(
+                    run, f"Step limit reached: {limits.max_steps} Resolution step turns."
+                )
+            try:
+                resolved = resolve(deps.llm, state, deps.tools.specs(), deps.clock.sleep)
+            except (InvalidModelOutputError, LLMUnavailableError) as error:
+                return self._stop(run, _describe_llm_error(error))
             run.trace.record_llm(AuditStep.proposal, resolved)
+            run.budget = run.budget.plus(resolved.usage, steps=1)
+            if run.budget.tokens > limits.max_tokens_per_ticket:
+                return self._stop(
+                    run,
+                    f"Token limit reached: {run.budget.tokens} of {limits.max_tokens_per_ticket}.",
+                )
+            if run.budget.cost_usd > limits.max_cost_per_ticket:
+                return self._stop(
+                    run,
+                    f"Cost limit reached: ${run.budget.cost_usd:.4f} "
+                    f"of ${limits.max_cost_per_ticket:.4f}.",
+                )
             decision = resolved.value.root
 
             if isinstance(decision, HandBack):
@@ -253,12 +297,13 @@ class Orchestrator:
 
             if isinstance(decision, EscalationRequest):
                 queue = deps.policy.ticket_gate.default_queue
-                note = notes.requested_escalation_note(
-                    state.triage, queue, decision.reason, run.actions
-                )
+                reason = f"The Resolution step asked for an escalation: {decision.reason}"
+                note = notes.escalation_note(state.triage, queue, reason, run.actions)
                 return self._finish(run, TicketOutcomeKind.escalation, note, queue)
 
             step = self._run_action(run, decision.to_proposed_action())
+            if step.failure is not None:
+                return self._stop(run, step.failure)
             if step.approval is not None:
                 return self._pause(run, state, decision, step.approval)
             state = state.with_turn(Turn(proposal=decision, feedback=step.feedback))
@@ -280,6 +325,7 @@ class Orchestrator:
                 state=state,
                 pending=pending,
                 actions=run.actions,
+                budget=run.budget,
                 ending=ending,
             )
         )
@@ -365,7 +411,7 @@ class Orchestrator:
                 action=action,
                 dry_run=dry_run,
                 risk=tool.risk,
-                triage_confidence=run.triage.confidence,
+                triage_confidence=run.triage.confidence if run.triage else 0.0,
                 rule_id=decision.rule_id,
                 created_at=deps.clock.now(),
                 status=ApprovalStatus.pending,
@@ -379,7 +425,15 @@ class Orchestrator:
         run.actions.append(
             ActionRecord(action=action, decision=decision, result=result, approver=approver)
         )
-        return ActionStep(feedback={"tool": action.tool, "ok": result.ok, "output": result.output})
+        feedback = {"tool": action.tool, "ok": result.ok, "output": result.output}
+        if not result.ok and tool.is_write:
+            # A failed change is never retried automatically.
+            return ActionStep(feedback=feedback, failure=self._write_failure(action, result.output))
+        return ActionStep(feedback=feedback)
+
+    @staticmethod
+    def _write_failure(action: ProposedAction, output: dict[str, Any]) -> str:
+        return f"{action.tool} failed during execution and was not retried. Tool output: {output}"
 
     def _record_execution(
         self, run: TicketRun, action: ProposedAction, result: dict[str, Any]
@@ -390,6 +444,13 @@ class Orchestrator:
         )
 
     # Ending a ticket
+
+    def _stop(self, run: TicketRun, reason: str) -> TicketOutcome:
+        """An error or a limit stops the ticket: escalate it with what was done so far."""
+        run.trace.record(AuditStep.error, {"error": reason})
+        queue = self._deps.policy.ticket_gate.default_queue
+        note = notes.escalation_note(run.triage, queue, reason, run.actions)
+        return self._finish(run, TicketOutcomeKind.escalation, note, queue)
 
     def _finish(
         self, run: TicketRun, kind: TicketOutcomeKind, note: str, queue: str | None = None
@@ -408,6 +469,9 @@ class Orchestrator:
         )
         step = self._run_action(run, note_action.to_proposed_action())
         if step.approval is not None:
+            if run.triage is None:
+                # Without a triage result there is no state to resume; end unposted.
+                return self._complete(run, ending)
             state = ResolutionState(ticket=run.ticket, triage=run.triage)
             return self._pause(run, state, note_action, step.approval, ending)
         return self._complete(run, ending)

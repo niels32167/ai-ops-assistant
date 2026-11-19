@@ -15,6 +15,7 @@ import yaml
 from opsassistant.assistant import Assistant
 from opsassistant.audit.log import InMemoryAuditLog
 from opsassistant.clock import ManualClock
+from opsassistant.config import Limits
 from opsassistant.llm.mock import MockLLM
 from opsassistant.models import Channel, Ticket
 from opsassistant.policy.config import PolicyConfig
@@ -120,9 +121,14 @@ class Harness:
     """An Assistant plus direct handles on its injected collaborators."""
 
     def __init__(
-        self, policy_yaml: str = DEFAULT_POLICY_YAML, store: StateStore | None = None
+        self,
+        policy_yaml: str = DEFAULT_POLICY_YAML,
+        store: StateStore | None = None,
+        llm: MockLLM | None = None,
+        limits: Limits | None = None,
     ) -> None:
-        self.llm = MockLLM()
+        self.llm = llm or MockLLM()
+        self.limits = limits or Limits()
         self.estate = SimulatedEstate.seeded()
         self.audit_log = InMemoryAuditLog()
         self.clock = ManualClock(START)
@@ -139,4 +145,5 @@ class Harness:
             audit_log=self.audit_log,
             clock=self.clock,
             store=self.store,
+            limits=self.limits,
         )

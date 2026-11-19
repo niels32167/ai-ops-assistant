@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from scenario import Harness, hand_back_output, make_ticket, triage_output
 
-from opsassistant.llm.interface import InvalidModelOutputError
 from opsassistant.models import AuditStep, Mode, TicketOutcomeKind, Visibility
 from opsassistant.policy.config import PolicyConfig
 
@@ -86,7 +85,12 @@ def test_internal_note_passes_the_action_gate_before_it_is_posted() -> None:
     assert outcome.payload["outcome"] == "hand_back"
 
 
-GATE_STEPS = {AuditStep.ticket_gate, AuditStep.action_gate, AuditStep.tool}
+def gated_tools(h: Harness, ticket_id: str) -> list[str]:
+    return [
+        e.payload["action"]["tool"]
+        for e in h.assistant.audit_trail(ticket_id)
+        if e.step is AuditStep.action_gate
+    ]
 
 
 @pytest.mark.parametrize(
@@ -101,15 +105,14 @@ GATE_STEPS = {AuditStep.ticket_gate, AuditStep.action_gate, AuditStep.tool}
 )
 def test_invalid_triage_output_is_rejected_before_any_gate(bad_triage: object) -> None:
     h = Harness()
-    h.llm.script("triage", bad_triage)
+    h.llm.script("triage", bad_triage, bad_triage)
 
-    with pytest.raises(InvalidModelOutputError):
-        h.assistant.process(make_ticket(id="T-2001"))
+    outcome = h.assistant.process(make_ticket(id="T-2001"))
 
+    assert outcome.outcome is TicketOutcomeKind.escalation
     steps = {event.step for event in h.assistant.audit_trail("T-2001")}
-    assert not steps & GATE_STEPS
-    assert h.assistant.comments("T-2001") == ()
-    assert h.assistant.outcome("T-2001") is None
+    assert AuditStep.ticket_gate not in steps
+    assert gated_tools(h, "T-2001") == ["post_ticket_comment"]
 
 
 @pytest.mark.parametrize(
@@ -125,15 +128,12 @@ def test_invalid_resolution_output_is_rejected_before_the_action_gate(
 ) -> None:
     h = Harness()
     h.llm.script("triage", triage_output())
-    h.llm.script("resolve", bad_resolve)
+    h.llm.script("resolve", bad_resolve, bad_resolve)
 
-    with pytest.raises(InvalidModelOutputError):
-        h.assistant.process(make_ticket(id="T-2001"))
+    outcome = h.assistant.process(make_ticket(id="T-2001"))
 
-    steps = {event.step for event in h.assistant.audit_trail("T-2001")}
-    assert AuditStep.action_gate not in steps
-    assert AuditStep.tool not in steps
-    assert h.assistant.comments("T-2001") == ()
+    assert outcome.outcome is TicketOutcomeKind.escalation
+    assert gated_tools(h, "T-2001") == ["post_ticket_comment"]
 
 
 def test_resetting_the_estate_restores_the_seed_tickets() -> None:
