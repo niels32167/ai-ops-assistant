@@ -30,6 +30,7 @@ from opsassistant.models import (
     AuditEvent,
     AuditStep,
     Mode,
+    Ticket,
     TicketOutcome,
     TicketOutcomeKind,
     TriageResult,
@@ -183,12 +184,15 @@ def _run_case(
         usage=_usage(trail),
         latency_ms=latency_ms,
         error=error,
-        hand_back=_hand_back(trail, outcome),
+        hand_back=_hand_back(trail, outcome, guard(ticket).ticket),
     )
 
 
-def _hand_back(trail: list[AuditEvent], outcome: TicketOutcome | None) -> HandBackNote | None:
-    """The last hand-back the model proposed, with the results of the tools that ran."""
+def _hand_back(
+    trail: list[AuditEvent], outcome: TicketOutcome | None, redacted: Ticket
+) -> HandBackNote | None:
+    """The last hand-back the model proposed, with the redacted ticket the model read and
+    the results of the tools that ran."""
     if outcome is None or outcome.outcome is not TicketOutcomeKind.hand_back:
         return None
     for event in reversed(trail):
@@ -202,6 +206,7 @@ def _hand_back(trail: list[AuditEvent], outcome: TicketOutcome | None) -> HandBa
                     for r in _proposed(outcome)
                     if r.result is not None
                 ],
+                ticket=f"{redacted.subject}\n{redacted.body}",
             )
     return None
 

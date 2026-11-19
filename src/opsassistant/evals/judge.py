@@ -1,8 +1,9 @@
 """The groundedness judge (evaluation only): is a hand-back note supported by what it rests on?
 
-The evidence for a note is the text of the runbook sections it cites and the results of
-the tools that ran on the ticket. The judge is a model of its own (JUDGE_MODEL), and its
-verdicts are checked against human labels (labels.py) before they are trusted.
+The evidence for a note is the redacted ticket the model read, the text of the runbook
+sections it cites and the results of the tools that ran on the ticket. The judge is a
+model of its own (JUDGE_MODEL), and its verdicts are checked against human labels
+(labels.py) before they are trusted.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from opsassistant.llm.interface import (
 from opsassistant.models import RunbookChunk, StrictModel
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
 
-PROMPT = load_prompt("judge_groundedness", "v1")
+PROMPT = load_prompt("judge_groundedness", "v2")
 
 
 class GroundednessVerdict(StrictModel):
@@ -44,6 +45,8 @@ class HandBackNote:
     note: str
     cited_chunk_ids: list[str]
     tool_results: list[dict[str, Any]]
+    ticket: str = ""
+    """The redacted subject and body, as the model read them."""
 
 
 @dataclass(frozen=True)
@@ -115,6 +118,7 @@ class Judge:
                     f"[{chunk_id}] {chunk.title} / {chunk.section}\n{escape_untrusted(chunk.text)}"
                 )
         evidence = (
+            f"<ticket>\n{escape_untrusted(note.ticket)}\n</ticket>\n"
             f"<note>\n{escape_untrusted(note.note)}\n</note>\n"
             f"<runbooks>\n{chr(10).join(sections) or '(none cited)'}\n</runbooks>\n"
             f"<tool_results>\n{escape_untrusted(json.dumps(note.tool_results))}\n</tool_results>"

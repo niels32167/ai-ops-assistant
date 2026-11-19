@@ -30,7 +30,7 @@ from opsassistant.models import (
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
 from opsassistant.workflow.triage import render_ticket
 
-PROMPT = load_prompt("resolve", "v1")
+PROMPT = load_prompt("resolve", "v2")
 
 
 class ActionDecision(StrictModel):

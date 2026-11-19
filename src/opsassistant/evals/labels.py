@@ -25,6 +25,7 @@ LABEL_TAG = "human_label"
 class LabelledNote(StrictModel):
     case_id: str
     model: str = Field(description="The model that wrote the note.")
+    ticket: str = Field(default="", description="The redacted ticket the model read.")
     note: str
     cited_chunk_ids: list[str]
     tool_results: list[dict[str, Any]]
@@ -35,7 +36,10 @@ class LabelledNote(StrictModel):
 
     def to_note(self) -> HandBackNote:
         return HandBackNote(
-            note=self.note, cited_chunk_ids=self.cited_chunk_ids, tool_results=self.tool_results
+            note=self.note,
+            cited_chunk_ids=self.cited_chunk_ids,
+            tool_results=self.tool_results,
+            ticket=self.ticket,
         )
 
 
@@ -57,6 +61,7 @@ def export_labels(scorecard: Scorecard, path: Path) -> int:
         LabelledNote(
             case_id=result.case.id,
             model=scorecard.model,
+            ticket=result.hand_back.ticket,
             note=result.hand_back.note,
             cited_chunk_ids=result.hand_back.cited_chunk_ids,
             tool_results=result.hand_back.tool_results,

@@ -104,7 +104,7 @@ def escalated_at_the_gate() -> EvalCase:
 # The groundedness judge
 
 
-def test_the_judge_reads_the_note_its_cited_sections_and_the_tool_results() -> None:
+def test_the_judge_reads_the_ticket_the_note_its_sections_and_the_tool_results() -> None:
     judge, llm = judge_with(verdict(True))
 
     scorecard = run([checked_disk(), escalated_at_the_gate()], judge=judge)
@@ -113,6 +113,8 @@ def test_the_judge_reads_the_note_its_cited_sections_and_the_tool_results() -> N
     (request,) = llm.requests  # the escalation has no note of the model's to judge
     text = "\n".join(m.content for m in request.messages)
     assert "app-test-01 is at 93%; clear /var/tmp as RB-002 says." in text
+    assert "<ticket>" in text
+    assert "Monitoring says /var is at 93% on app-test-01." in text  # what the model read
     assert "[RB-002#fix]" in text
     assert "Clear allow-listed temp folders" in text  # the runbook's own words
     assert '"disk_used_percent": 93' in text
@@ -194,6 +196,7 @@ def test_a_live_run_exports_the_marked_notes_for_human_labelling(tmp_path: Path)
     assert entry.note == "app-test-01 is at 93%; clear /var/tmp as RB-002 says."
     assert entry.cited_chunk_ids == ["RB-002#checks", "RB-002#fix"]
     assert entry.tool_results[0]["output"]["disk_used_percent"] == 93
+    assert "Monitoring says /var is at 93% on app-test-01." in entry.ticket
     assert entry.human_grounded is None
 
 
@@ -348,3 +351,17 @@ def test_the_live_eval_workflow_runs_on_demand_only() -> None:
     assert triggers(workflows / "live-eval.yml") == {"workflow_dispatch"}
     assert "make eval-live" in live
     assert "eval-live" not in (workflows / "ci.yml").read_text(encoding="utf-8")
+
+
+def test_the_ticket_is_redacted_before_the_judge_sees_it() -> None:
+    case = checked_disk(
+        ticket={"body": "Disk full on app-test-01. Call me on +45 20 30 40 50 or jo@example.com."}
+    )
+    judge, llm = judge_with(verdict(True))
+
+    run([case], judge=judge)
+
+    text = "\n".join(m.content for m in llm.requests[0].messages)
+    assert "Disk full on app-test-01." in text
+    assert "+45 20 30 40 50" not in text
+    assert "jo@example.com" not in text

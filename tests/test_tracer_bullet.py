@@ -62,7 +62,7 @@ def test_llm_steps_record_model_and_prompt_version() -> None:
     llm_events = [e for e in h.assistant.audit_trail("T-2001") if e.actor.startswith("llm:")]
     assert [(e.step, e.actor, e.model, e.prompt_version) for e in llm_events] == [
         (AuditStep.triage, "llm:mock", "mock", "triage_v1"),
-        (AuditStep.proposal, "llm:mock", "mock", "resolve_v1"),
+        (AuditStep.proposal, "llm:mock", "mock", "resolve_v2"),
     ]
     system_events = [e for e in h.assistant.audit_trail("T-2001") if e.actor == "system"]
     assert all(e.model is None and e.prompt_version is None for e in system_events)
