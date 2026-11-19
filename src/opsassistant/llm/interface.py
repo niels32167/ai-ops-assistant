@@ -113,6 +113,25 @@ class LLMUnavailableError(LLMCallError):
         return f"The LLM provider was unavailable after retries: {self}"
 
 
+class ProviderRequestError(LLMCallError):
+    """The provider rejected the request (bad key, bad parameters). Not retried."""
+
+    def describe(self) -> str:
+        return f"The LLM provider rejected the request: {self}"
+
+
+class ModelRefusalError(LLMCallError):
+    """The model declined to answer. Not retried; the ticket goes to a human."""
+
+    def __init__(self, category: str | None, usage: Usage) -> None:
+        super().__init__(f"the model declined to answer (category: {category or 'unknown'})")
+        self.category = category
+        self.usage = usage
+
+    def describe(self) -> str:
+        return f"The model declined to answer (category: {self.category or 'unknown'})."
+
+
 class InvalidModelOutputError(LLMCallError):
     """The model's output did not match the schema. It must not reach a gate or a tool."""
 
@@ -182,6 +201,9 @@ def complete_structured(
                 raise
             sleep(retry.backoff_seconds * 2 ** (unavailable_failures - 1))
             continue
+        except LLMCallError as error:
+            error.usage = usage + error.usage
+            raise
         usage += raw.usage
         try:
             if isinstance(raw.output, str):

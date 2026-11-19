@@ -1,0 +1,22 @@
+{
+  "id": "msg_01Invalid",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"category\": \"storage\", \"priority\": \"P3\", \"confidence\": 0.9, \"needs_human\": false, \"rationale\": \"Disk.\", \"suggested_runbook_ids\": []}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 1100,
+    "output_tokens": 60,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "service_tier": "standard"
+  }
+}

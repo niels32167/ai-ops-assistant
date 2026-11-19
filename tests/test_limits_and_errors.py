@@ -23,7 +23,7 @@ def assert_escalated(h: Harness, queue: str = "service-desk") -> str:
 
 def test_invalid_output_twice_leads_to_an_escalation() -> None:
     h = Harness()
-    h.llm.script("triage", triage_output(category="printers"), triage_output(priority="P9"))
+    h.llm.script("triage", triage_output(category="plumbing"), triage_output(priority="P9"))
 
     h.assistant.process(make_ticket(id="T-2001"))
 
@@ -36,15 +36,15 @@ def test_invalid_output_twice_leads_to_an_escalation() -> None:
 
 def test_invalid_then_valid_output_succeeds_and_the_retry_carries_the_error() -> None:
     h = Harness()
-    h.llm.script("triage", triage_output(category="printers"), triage_output())
+    h.llm.script("triage", triage_output(category="plumbing"), triage_output())
     h.llm.script("resolve", hand_back_output())
 
     outcome = h.assistant.process(make_ticket(id="T-2001"))
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
     first, second = h.llm_inputs("triage")
-    assert "printers" not in first
-    assert "printers" in second
+    assert "plumbing" not in first
+    assert "plumbing" in second
     assert "category" in second
 
 

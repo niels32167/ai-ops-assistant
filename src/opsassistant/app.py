@@ -60,7 +60,12 @@ def make_llm(environ: Mapping[str, str], fixtures: Fixtures) -> LLMAdapter:
     provider = environ.get("LLM_PROVIDER", "mock")
     if provider == "mock":
         return FixtureLLM(fixtures)
-    raise SystemExit(f"LLM_PROVIDER={provider} is not available yet; use mock.")
+    if provider == "anthropic":
+        # Imported here, so the mock never needs the provider SDK.
+        from opsassistant.llm.anthropic_adapter import AnthropicAdapter
+
+        return AnthropicAdapter.from_env(environ)
+    raise SystemExit(f"LLM_PROVIDER={provider} is not available yet; use mock or anthropic.")
 
 
 def load_knowledge(environ: Mapping[str, str] | None = None) -> Retriever:

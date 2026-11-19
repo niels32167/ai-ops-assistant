@@ -137,7 +137,8 @@ Runbooks deliberately have **no risk level**. Risk belongs to tools only ([ADR-0
 | Setting | Example | Notes |
 |---|---|---|
 | `LLM_PROVIDER` | mock · anthropic · azure_openai | [ADR-0001](../adr/0001-provider-agnostic-llm-layer.md) |
-| `LLM_MODEL` | provider-specific | |
+| `LLM_MODEL` | provider-specific | Anthropic: `claude-opus-5-5` by default |
+| `LLM_TIMEOUT_SECONDS` | 60 | Per call; timeouts are retried by the interface, not the SDK |
 | `MODE` | shadow · suggest · act | Kill switch = `shadow` ([policy spec](policy-spec.md#mode-ceiling)) |
 | `MAX_STEPS`, `MAX_TOKENS_PER_TICKET`, `MAX_COST_PER_TICKET` | 5, 20 000, 0.05 | Illustrative values |
 | `EMBEDDING_MODEL` | small local sentence-transformer | Downloaded once at `make setup` |
