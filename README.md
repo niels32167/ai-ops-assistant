@@ -101,10 +101,10 @@ git clone https://github.com/niels32167/ai-ops-assistant.git
 cd ai-ops-assistant
 make setup        # create venv + install
 make demo         # run sample tickets through the pipeline (mock LLM, offline)
-make eval         # run the evaluation suite and print a scorecard
+make eval         # run the evaluation suite and print a scorecard (mock LLM, offline)
 ```
 
-To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthropic`, `openai` or `azure_openai`) and the settings `.env.example` lists for it, then re-run `make demo`. The OpenAI adapter has been run live; the Anthropic adapter is so far only contract-tested against responses in the API's documented format and has not been run against the live API.
+To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthropic`, `openai` or `azure_openai`) and the settings `.env.example` lists for it, then run `make demo-live` or `make eval-live`. Only these two `-live` targets call the real model and spend tokens; `make demo` and `make eval` always use the mock, whatever `.env` says. The OpenAI adapter has been run live; the Anthropic adapter is so far only contract-tested against responses in the API's documented format and has not been run against the live API.
 
 ---
 

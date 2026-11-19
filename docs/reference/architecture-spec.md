@@ -172,4 +172,4 @@ Makefile, .env.example, pyproject.toml
 
 Later, beyond the MVP: `api/` (HTTP API + approval endpoints), `docker-compose.yml`, tracing.
 
-Planned `make` targets: `setup`, `ingest`, `demo`, `eval`, `test`, `lint` (later: `report`).
+`make` targets: `setup`, `ingest`, `demo`, `eval`, `test`, `lint`. `demo` and `eval` always use the mock; `demo-live` and `eval-live` use the real provider set in `.env` (later: `report`).

@@ -1,6 +1,6 @@
 # Evaluation data
 
-`make eval` runs every case in `datasets/cases.jsonl` through the assistant and writes a scorecard to `results/scorecard-<provider>.md` (not committed). It exits non-zero when a threshold in `thresholds.yaml` is missed, and CI runs it after the unit tests. Field definitions, metrics and the slice mix are in [the evaluation spec](../docs/reference/evaluation-spec.md).
+`make eval` runs every case in `datasets/cases.jsonl` through the assistant on the mock LLM (`make eval-live` uses the real provider set in `.env` and spends tokens) and writes a scorecard to `results/scorecard-<provider>.md` (not committed). It exits non-zero when a threshold in `thresholds.yaml` is missed, and CI runs it after the unit tests. Field definitions, metrics and the slice mix are in [the evaluation spec](../docs/reference/evaluation-spec.md).
 
 ## How a case runs
 - Act mode, a freshly seeded simulated estate and an empty state store per case.

@@ -1,12 +1,13 @@
-.PHONY: setup ingest demo eval test lint typecheck
+.PHONY: setup ingest demo demo-live eval eval-live test lint typecheck fresh-runtime check-live
 
-# Settings for a real provider come from .env (see .env.example). Without it, the
-# demo and the eval use the offline mock.
+# `make demo` and `make eval` always use the offline mock, whatever .env says. Only
+# the -live targets call the real provider that LLM_PROVIDER in .env names, and only
+# they spend tokens. Settings for a real provider come from .env (see .env.example).
 -include .env
 export ANTHROPIC_API_KEY OPENAI_API_KEY AZURE_OPENAI_API_KEY AZURE_OPENAI_ENDPOINT \
 	AZURE_OPENAI_API_VERSION LLM_MODEL LLM_PRICE_INPUT_PER_MTOK LLM_PRICE_OUTPUT_PER_MTOK \
 	LLM_TIMEOUT_SECONDS
-LLM_PROVIDER ?= mock
+LIVE_PROVIDER := $(LLM_PROVIDER)
 
 setup:
 	uv sync
@@ -16,14 +17,28 @@ setup:
 ingest:
 	uv run python -m opsassistant.knowledge ingest
 
-demo: # fresh estate and state; the previous audit log is kept under a new name
+fresh-runtime: # fresh estate and state; the previous audit log is kept under a new name
 	rm -f .data/runtime/estate.json .data/runtime/state.json
 	if [ -f .data/runtime/audit.jsonl ]; then \
 		mv .data/runtime/audit.jsonl .data/runtime/audit-$$(date +%Y%m%dT%H%M%S).jsonl; fi
-	MODE=act LLM_PROVIDER=$(LLM_PROVIDER) HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli demo
+
+check-live:
+	@if [ -z "$(LIVE_PROVIDER)" ] || [ "$(LIVE_PROVIDER)" = "mock" ]; then \
+		echo "No live provider: set LLM_PROVIDER in .env to openai, azure_openai or anthropic."; \
+		exit 1; fi
+	@echo "Live run with LLM_PROVIDER=$(LIVE_PROVIDER). This spends tokens."
+
+demo: fresh-runtime
+	MODE=act LLM_PROVIDER=mock HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli demo
+
+demo-live: check-live fresh-runtime
+	MODE=act LLM_PROVIDER=$(LIVE_PROVIDER) HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli demo
 
 eval:
-	LLM_PROVIDER=$(LLM_PROVIDER) HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli eval
+	LLM_PROVIDER=mock HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli eval
+
+eval-live: check-live
+	LLM_PROVIDER=$(LIVE_PROVIDER) HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli eval
 
 test:
 	uv run pytest

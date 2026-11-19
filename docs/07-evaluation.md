@@ -50,9 +50,8 @@ flowchart LR
 
 ## Try it
 ```bash
-make eval                         # mock LLM
-LLM_PROVIDER=anthropic make eval     # real model (needs API key)
-LLM_PROVIDER=azure_openai make eval  # second provider, for the comparison table
+make eval        # mock LLM, offline (this is what CI runs)
+make eval-live   # the real provider that LLM_PROVIDER in .env names; spends tokens
 ```
 
 ## Checklist
