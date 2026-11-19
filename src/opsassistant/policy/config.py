@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import Field
 
-from opsassistant.models import Category, Mode, StrictModel
+from opsassistant.models import ActionGateOutcome, Category, Mode, RiskLevel, StrictModel
 
 
 class TicketGateConfig(StrictModel):
@@ -19,9 +20,29 @@ class TicketGateConfig(StrictModel):
     default_queue: str
 
 
+class RuleCondition(StrictModel):
+    """Every field that is set must match. An empty condition matches everything."""
+
+    tool: str | None = None
+    risk: RiskLevel | None = None
+    args: dict[str, Any] | None = None
+
+
+class ActionRule(StrictModel):
+    id: str
+    when: RuleCondition
+    then: ActionGateOutcome
+
+
+class ActionGateConfig(StrictModel):
+    default: ActionGateOutcome
+    rules: list[ActionRule]
+
+
 class PolicyConfig(StrictModel):
     mode: Mode
     ticket_gate: TicketGateConfig
+    action_gate: ActionGateConfig
 
     @classmethod
     def from_yaml(cls, text: str) -> PolicyConfig:

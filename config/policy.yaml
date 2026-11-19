@@ -1,5 +1,5 @@
 # Policy for the AI Ops Assistant. See docs/reference/policy-spec.md.
-# The action gate and approval settings are added with their issues.
+# Approval settings are added with their issue.
 
 mode: suggest # shadow | suggest | act
 
@@ -11,3 +11,16 @@ ticket_gate:
     legal: legal-queue
   min_triage_confidence: 0.7 # placeholder; set from calibration (Ch. 7)
   default_queue: service-desk
+
+action_gate:
+  default: approval_request # anything no rule allows needs a human
+  rules: # evaluated in order, first match wins
+    - id: public_reply
+      when: { tool: post_ticket_comment, args: { visibility: public } }
+      then: approval_request
+    - id: read_tools
+      when: { risk: read }
+      then: allowed
+    - id: low_risk
+      when: { risk: low }
+      then: allowed

@@ -117,6 +117,9 @@ class SimulatedEstate:
         if ticket.id not in self.state.tickets:
             self.state.tickets[ticket.id] = TicketRecord(ticket)
 
+    def ticket(self, ticket_id: str) -> Ticket:
+        return self._record(ticket_id).ticket
+
     def comments(self, ticket_id: str) -> tuple[Comment, ...]:
         return tuple(self._record(ticket_id).comments)
 

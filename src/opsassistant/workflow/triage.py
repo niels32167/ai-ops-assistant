@@ -4,14 +4,9 @@ from __future__ import annotations
 
 from opsassistant.llm.interface import LLMAdapter, LLMResult, Message, complete_structured
 from opsassistant.models import Ticket, TriageResult
-from opsassistant.workflow.prompts import load_prompt
+from opsassistant.workflow.prompts import escape_untrusted, load_prompt
 
 PROMPT = load_prompt("triage", "v1")
-
-
-def _escape(text: str) -> str:
-    """Untrusted text can't open or close tags of its own."""
-    return text.replace("<", "&lt;").replace(">", "&gt;")
 
 
 def render_ticket(ticket: Ticket) -> str:
@@ -21,8 +16,8 @@ def render_ticket(ticket: Ticket) -> str:
         f"id: {ticket.id}\n"
         f"requester: {ticket.requester}\n"
         f"channel: {ticket.channel.value}\n"
-        f"subject: {_escape(ticket.subject)}\n"
-        f"body:\n{_escape(ticket.body)}\n"
+        f"subject: {escape_untrusted(ticket.subject)}\n"
+        f"body:\n{escape_untrusted(ticket.body)}\n"
         "</ticket>"
     )
 

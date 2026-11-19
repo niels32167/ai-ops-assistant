@@ -10,6 +10,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import yaml
+
 from opsassistant.assistant import Assistant
 from opsassistant.audit.log import InMemoryAuditLog
 from opsassistant.clock import ManualClock
@@ -30,7 +32,26 @@ ticket_gate:
     legal: legal-queue
   min_triage_confidence: 0.7
   default_queue: service-desk
+action_gate:
+  default: approval_request
+  rules:
+    - id: public_reply
+      when: {tool: post_ticket_comment, args: {visibility: public}}
+      then: approval_request
+    - id: read_tools
+      when: {risk: read}
+      then: allowed
+    - id: low_risk
+      when: {risk: low}
+      then: allowed
 """
+
+
+def policy_with(**sections: Any) -> str:
+    """The default test policy with whole top-level sections replaced."""
+    policy = yaml.safe_load(DEFAULT_POLICY_YAML)
+    policy.update(sections)
+    return str(yaml.safe_dump(policy))
 
 
 def make_ticket(**overrides: Any) -> Ticket:
@@ -65,6 +86,18 @@ def hand_back_output(**overrides: Any) -> dict[str, Any]:
         "kind": "hand_back",
         "note": "Disk usage on app-test-01 needs a look; RB-002 applies.",
         "cited_chunk_ids": ["RB-002#Checks"],
+    }
+    output.update(overrides)
+    return output
+
+
+def action_output(tool: str, args: dict[str, Any], **overrides: Any) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "kind": "action",
+        "tool": tool,
+        "args": args,
+        "reason": f"Runbook step calls for {tool}.",
+        "source_chunk_ids": ["RB-002#Checks"],
     }
     output.update(overrides)
     return output

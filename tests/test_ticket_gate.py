@@ -7,7 +7,7 @@ The guardrail_flag rule is tested with the guardrails in test_guardrails.py.
 from __future__ import annotations
 
 import pytest
-from scenario import Harness, hand_back_output, make_ticket, triage_output
+from scenario import Harness, hand_back_output, make_ticket, policy_with, triage_output
 
 from opsassistant.models import AuditEvent, AuditStep, TicketOutcomeKind, Visibility
 
@@ -83,17 +83,18 @@ def test_escalation_posts_an_internal_note_with_the_reason() -> None:
 
 
 def test_queues_and_threshold_come_from_policy_config() -> None:
-    policy = """
-mode: act
-ticket_gate:
-  security_queue: soc
-  never_automate_categories:
-    security: soc
-    hr: people-team
-    legal: legal-counsel
-  min_triage_confidence: 0.9
-  default_queue: first-line
-"""
+    policy = policy_with(
+        ticket_gate={
+            "security_queue": "soc",
+            "never_automate_categories": {
+                "security": "soc",
+                "hr": "people-team",
+                "legal": "legal-counsel",
+            },
+            "min_triage_confidence": 0.9,
+            "default_queue": "first-line",
+        }
+    )
     h = Harness(policy)
     h.llm.script("triage", triage_output(category="hr", confidence=1.0))
     h.assistant.process(make_ticket(id="T-2001"))

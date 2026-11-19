@@ -165,8 +165,12 @@ class ActionRecord(StrictModel):
 
 
 class TicketOutcomeKind(StrEnum):
+    """How processing stopped. Hand-back and escalation are the only endings;
+    awaiting_approval means the ticket is paused on an approval request."""
+
     hand_back = "hand_back"
     escalation = "escalation"
+    awaiting_approval = "awaiting_approval"
 
 
 class TicketOutcome(StrictModel):

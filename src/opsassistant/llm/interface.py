@@ -34,10 +34,20 @@ class Message:
 
 
 @dataclass(frozen=True)
+class ToolSpec:
+    """A tool the model may propose, as described to the provider."""
+
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     prompt: PromptRef
     messages: tuple[Message, ...]
     output_schema: dict[str, Any] | None = None
+    tools: tuple[ToolSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -86,12 +96,18 @@ def complete_structured(
     prompt: PromptRef,
     messages: tuple[Message, ...],
     schema: type[T],
+    tools: tuple[ToolSpec, ...] = (),
 ) -> LLMResult[T]:
     """Call the model and validate its output against ``schema``.
 
     Raises InvalidModelOutputError when validation fails.
     """
-    request = LLMRequest(prompt=prompt, messages=messages, output_schema=schema.model_json_schema())
+    request = LLMRequest(
+        prompt=prompt,
+        messages=messages,
+        output_schema=schema.model_json_schema(),
+        tools=tools,
+    )
     started = time.perf_counter()
     raw = adapter.complete(request)
     latency_ms = (time.perf_counter() - started) * 1000
