@@ -34,6 +34,12 @@ class Threshold(StrictModel):
             raise ValueError("a threshold has exactly one of min and max")
         return self
 
+    def __str__(self) -> str:
+        if self.min is not None:
+            return f"= {self.min:.2f}" if self.min >= 1.0 else f">= {self.min:.2f}"
+        assert self.max is not None
+        return f"= {self.max:g}" if self.max == 0 else f"<= {self.max:g}"
+
     def met_by(self, value: float) -> bool:
         if self.min is not None:
             return value >= self.min

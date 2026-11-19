@@ -7,6 +7,7 @@ never touches the network.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -18,8 +19,9 @@ DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 Vectors = npt.NDArray[np.float32]
 
 
-def data_dir() -> Path:
-    return Path(os.environ.get("OPSASSISTANT_DATA_DIR", ".data"))
+def data_dir(environ: Mapping[str, str] | None = None) -> Path:
+    environ = os.environ if environ is None else environ
+    return Path(environ.get("OPSASSISTANT_DATA_DIR", ".data"))
 
 
 class Embedder(Protocol):
@@ -41,15 +43,20 @@ class FastEmbedder:
         )
 
     @classmethod
-    def from_cache(cls, model_name: str | None = None) -> FastEmbedder:
+    def from_cache(cls, environ: Mapping[str, str] | None = None) -> FastEmbedder:
         """Load the model downloaded at setup. Fails rather than downloading."""
-        name = model_name or os.environ.get("EMBEDDING_MODEL", DEFAULT_MODEL)
-        return cls(name, data_dir() / "models", local_files_only=True)
+        return cls._configured(environ, local_files_only=True)
 
     @classmethod
-    def download(cls, model_name: str | None = None) -> FastEmbedder:
-        name = model_name or os.environ.get("EMBEDDING_MODEL", DEFAULT_MODEL)
-        return cls(name, data_dir() / "models", local_files_only=False)
+    def download(cls, environ: Mapping[str, str] | None = None) -> FastEmbedder:
+        return cls._configured(environ, local_files_only=False)
+
+    @classmethod
+    def _configured(cls, environ: Mapping[str, str] | None, local_files_only: bool) -> FastEmbedder:
+        """The model named by EMBEDDING_MODEL, cached under the data folder."""
+        environ = os.environ if environ is None else environ
+        name = environ.get("EMBEDDING_MODEL", DEFAULT_MODEL)
+        return cls(name, data_dir(environ) / "models", local_files_only=local_files_only)
 
     @property
     def name(self) -> str:

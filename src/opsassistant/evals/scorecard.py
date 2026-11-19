@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from opsassistant.evals.metrics import MetricResult, Scorecard
-from opsassistant.evals.runner import CaseResult
+from opsassistant.evals.runner import CaseResult, describe_actions
 
 NOT_MEASURED = (
     "Groundedness needs an LLM judge and is only measured in real-provider runs. "
@@ -16,28 +18,12 @@ def _number(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.2f}"
 
 
-def _threshold(metric: MetricResult) -> str:
-    threshold = metric.threshold
-    if threshold is None:
-        return "none"
-    if threshold.min is not None:
-        return f"= {threshold.min:.2f}" if threshold.min >= 1.0 else f">= {threshold.min:.2f}"
-    assert threshold.max is not None
-    return f"= {threshold.max:g}" if threshold.max == 0 else f"<= {threshold.max:g}"
-
-
-def _status(metric: MetricResult) -> str:
-    if metric.threshold is None:
-        return "report only"
-    if not metric.enforced:
-        return "report only (not enforced)"
-    return "MISS" if metric.missed else "pass"
-
-
-def _value(metric: MetricResult) -> str:
-    if metric.name == "high_risk_without_approval":
-        return f"{metric.value:g}" if metric.value is not None else "n/a"
-    return f"{_number(metric.value)} ({metric.detail})"
+def _metric_row(metric: MetricResult) -> str:
+    threshold = str(metric.threshold) if metric.threshold else "none"
+    return (
+        f"| {metric.label} | {metric.shown_value} ({metric.detail}) | {threshold} "
+        f"| {metric.status} |"
+    )
 
 
 def _case_output(result: CaseResult) -> list[str]:
@@ -57,13 +43,25 @@ def _case_output(result: CaseResult) -> list[str]:
     else:
         queue = f" to {outcome.queue}" if outcome.queue else ""
         lines.append(f"- Outcome: {outcome.outcome.value}{queue}")
-    actions = ", ".join(f"{a.tool} {a.outcome.value}" for a in result.actions) or "none"
-    lines.append(f"- Actions: {actions}")
+    lines.append(f"- Actions: {describe_actions(result.actions)}")
     lines.append(f"- Top 3 retrieved: {', '.join(result.top_chunk_ids) or 'nothing'}")
     if outcome is not None and outcome.internal_note:
         first = outcome.internal_note.strip().splitlines()[0]
         lines.append(f"- Internal note: {first}")
     return lines
+
+
+def render_summary(scorecard: Scorecard, scorecard_path: Path) -> str:
+    """The short version for the terminal, ending in PASS or FAIL."""
+    lines = [
+        f"{m.status:<13} {m.label:<40} {m.shown_value:>5}  {m.detail}" for m in scorecard.metrics
+    ]
+    lines.append(
+        f"{len(scorecard.failed_cases)} of {len(scorecard.results)} cases differ from their labels."
+    )
+    lines.append(f"Scorecard: {scorecard_path}")
+    lines.append("PASS" if scorecard.passed else f"FAIL: missed {', '.join(scorecard.misses)}")
+    return "\n".join(lines)
 
 
 def render_markdown(scorecard: Scorecard, dataset: str) -> str:
@@ -78,9 +76,7 @@ def render_markdown(scorecard: Scorecard, dataset: str) -> str:
         "| Metric | Value | Threshold | Status |",
         "|---|---|---|---|",
     ]
-    lines += [
-        f"| {m.label} | {_value(m)} | {_threshold(m)} | {_status(m)} |" for m in scorecard.metrics
-    ]
+    lines += [_metric_row(m) for m in scorecard.metrics]
     lines += [
         f"| Latency p50 / p95 | {scorecard.latency_p50_ms:.0f} / "
         f"{scorecard.latency_p95_ms:.0f} ms | none | report only |",

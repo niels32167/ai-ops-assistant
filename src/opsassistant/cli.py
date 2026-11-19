@@ -22,7 +22,7 @@ from opsassistant.config import load_policy
 from opsassistant.evals import evaluate
 from opsassistant.evals.config import load_eval_config
 from opsassistant.evals.dataset import fixtures, load_dataset
-from opsassistant.evals.scorecard import render_markdown
+from opsassistant.evals.scorecard import render_markdown, render_summary
 from opsassistant.models import ApprovalRequest, AuditEvent, AuditStep, TicketOutcome
 
 DEMO_APPROVER = "a-101"
@@ -60,7 +60,7 @@ def _show_request(request: ApprovalRequest) -> None:
 
 def _event_detail(event: AuditEvent) -> str:
     p = event.payload
-    if event.step in (AuditStep.ticket_gate,):
+    if event.step is AuditStep.ticket_gate:
         return f"rule {p['rule_id']} -> {p['outcome']} {p.get('queue') or ''}".rstrip()
     if event.step is AuditStep.action_gate:
         d = p["decision"]
@@ -108,7 +108,7 @@ def _eval(args: argparse.Namespace) -> int:
     scorecard = evaluate(
         cases,
         config=load_eval_config(args.thresholds),
-        knowledge=load_knowledge(),
+        knowledge=load_knowledge(environ),
         policy=load_policy(POLICY_FILE, environ),
         provider=provider,
         llm=make_llm(environ, fixtures(cases)),
@@ -116,17 +116,8 @@ def _eval(args: argparse.Namespace) -> int:
     out = args.out or EVAL_RESULTS / f"scorecard-{provider}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_markdown(scorecard, dataset=args.dataset.as_posix()), encoding="utf-8")
-    for metric in scorecard.metrics:
-        status = "MISS" if metric.missed else ("pass" if metric.enforced else "info")
-        value = "n/a" if metric.value is None else f"{metric.value:.2f}"
-        print(f"{status:<5} {metric.label:<40} {value:>6}  {metric.detail}")
-    print(f"{len(scorecard.failed_cases)} of {len(cases)} cases differ from their labels.")
-    print(f"Scorecard: {out}")
-    if scorecard.passed:
-        print("PASS")
-        return 0
-    print(f"FAIL: missed {', '.join(scorecard.misses)}")
-    return 1
+    print(render_summary(scorecard, out))
+    return 0 if scorecard.passed else 1
 
 
 def _parser() -> argparse.ArgumentParser:

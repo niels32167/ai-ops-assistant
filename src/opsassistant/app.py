@@ -2,7 +2,8 @@
 
 The CLI and the demo use this. Runtime state (simulated estate, state store, audit
 log) lives in one folder, so separate CLI invocations continue where the last one
-stopped. Nothing here deletes it; `make demo` starts from an empty folder.
+stopped. Nothing here deletes it. `make demo` starts from a fresh estate and state
+store, and moves the previous audit log aside rather than deleting it.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ def load_samples(path: Path = SAMPLE_TICKETS) -> list[SampleTicket]:
 
 
 def runtime_dir(environ: Mapping[str, str]) -> Path:
-    return Path(environ.get("OPSASSISTANT_RUNTIME_DIR", str(data_dir() / "runtime")))
+    return Path(environ.get("OPSASSISTANT_RUNTIME_DIR", str(data_dir(environ) / "runtime")))
 
 
 def make_llm(environ: Mapping[str, str], fixtures: Fixtures) -> LLMAdapter:
@@ -62,9 +63,9 @@ def make_llm(environ: Mapping[str, str], fixtures: Fixtures) -> LLMAdapter:
     raise SystemExit(f"LLM_PROVIDER={provider} is not available yet; use mock.")
 
 
-def load_knowledge() -> Retriever:
-    embedder = FastEmbedder.from_cache()
-    return Retriever(KnowledgeIndex.load(data_dir() / "index"), embedder)
+def load_knowledge(environ: Mapping[str, str] | None = None) -> Retriever:
+    embedder = FastEmbedder.from_cache(environ)
+    return Retriever(KnowledgeIndex.load(data_dir(environ) / "index"), embedder)
 
 
 @contextmanager
@@ -82,7 +83,7 @@ def open_assistant(environ: Mapping[str, str] | None = None) -> Iterator[Assista
         audit_log=JsonlAuditLog(folder / "audit.jsonl"),
         clock=SystemClock(),
         store=StateStore.json_file(folder / "state.json"),
-        knowledge=load_knowledge(),
+        knowledge=load_knowledge(environ),
         limits=Limits.from_env(environ),
     )
     try:

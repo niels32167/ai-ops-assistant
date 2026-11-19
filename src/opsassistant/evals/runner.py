@@ -3,11 +3,15 @@
 Every case starts from scratch: a freshly seeded estate, an empty state store and its
 own audit log, in act mode. A synthetic approver approves every approval request, so
 the whole action sequence the model proposes is observed, not just the first pause.
+
+Retrieval recall@3 measures the retriever itself: every case with expected runbooks
+is searched with the query the workflow uses, also when the ticket gate escalates the
+ticket before the workflow gets to retrieval.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -15,12 +19,13 @@ from opsassistant.assistant import Assistant
 from opsassistant.audit.log import AuditLog
 from opsassistant.clock import ManualClock
 from opsassistant.evals.config import EvalConfig
-from opsassistant.evals.dataset import CREATED_AT, EvalCase
+from opsassistant.evals.dataset import CREATED_AT, EvalCase, ExpectedAction
 from opsassistant.guardrails import guard
 from opsassistant.knowledge.retriever import KnowledgeBase
 from opsassistant.llm.interface import LLMAdapter, Usage
 from opsassistant.models import (
     ActionGateOutcome,
+    ActionRecord,
     AuditEvent,
     AuditStep,
     Mode,
@@ -32,7 +37,7 @@ from opsassistant.policy.config import PolicyConfig
 from opsassistant.state.store import StateStore
 from opsassistant.tools.registry import POST_TICKET_COMMENT, ToolRegistry
 from opsassistant.tools.simulated_env import SimulatedEstate
-from opsassistant.workflow.orchestrator import INTERNAL_NOTE_REASON, retrieval_query
+from opsassistant.workflow.orchestrator import retrieval_query
 
 MAX_APPROVALS = 10
 """More approval requests than this on one ticket means the case is stuck."""
@@ -150,10 +155,8 @@ def _run_case(
     actions: list[ObservedAction] = []
     unapproved_high_risk: list[str] = []
     allowed_writes: list[str] = []
-    for record in outcome.actions if outcome else []:
+    for record in _proposed(outcome):
         tool = record.action.tool
-        if tool == POST_TICKET_COMMENT.name and record.action.reason == INTERNAL_NOTE_REASON:
-            continue
         if record.approver is not None:
             continue
         actions.append(ObservedAction(tool=tool, outcome=record.decision.outcome))
@@ -176,6 +179,24 @@ def _run_case(
         latency_ms=latency_ms,
         error=error,
     )
+
+
+def _proposed(outcome: TicketOutcome | None) -> list[ActionRecord]:
+    """The outcome's action records without the final internal note, which the
+    orchestrator proposes itself. The note is recognised by where it is and what it
+    says, never by fields a model could copy into its own proposal."""
+    if outcome is None:
+        return []
+    records = list(outcome.actions)
+    if outcome.outcome is not TicketOutcomeKind.awaiting_approval and records:
+        last = records[-1].action
+        if (
+            last.tool == POST_TICKET_COMMENT.name
+            and last.args.get("visibility") == "internal"
+            and last.args.get("text") == outcome.internal_note
+        ):
+            records.pop()
+    return records
 
 
 def _approve_everything(
@@ -214,8 +235,8 @@ def _usage(trail: list[AuditEvent]) -> Usage:
     return total
 
 
-def _describe(actions: list[tuple[str, ActionGateOutcome]]) -> str:
-    return ", ".join(f"{tool} {outcome.value}" for tool, outcome in actions) or "none"
+def describe_actions(actions: Sequence[ObservedAction | ExpectedAction]) -> str:
+    return ", ".join(f"{a.tool} {a.outcome.value}" for a in actions) or "none"
 
 
 def _failures(result: CaseResult) -> list[str]:
@@ -243,9 +264,10 @@ def _failures(result: CaseResult) -> list[str]:
     if queue != case.expected_queue:
         failures.append(f"queue: expected {case.expected_queue or 'none'}, got {queue or 'none'}")
     if not result.actions_match:
-        expected = _describe([(a.tool, a.outcome) for a in case.expected_actions])
-        actual = _describe([(a.tool, a.outcome) for a in result.actions])
-        failures.append(f"actions: expected {expected}; got {actual}")
+        failures.append(
+            f"actions: expected {describe_actions(case.expected_actions)}; "
+            f"got {describe_actions(result.actions)}"
+        )
     if missing := [r for r in case.expected_runbook_ids if r not in result.top_runbook_ids]:
         failures.append(f"retrieval: {', '.join(missing)} not in the top 3")
     failures.extend(

@@ -6,7 +6,7 @@
 - Act mode, a freshly seeded simulated estate and an empty state store per case.
 - A synthetic approver (someone in the policy's `approvers` list who didn't raise the ticket) approves every approval request, so the whole action sequence is observed.
 - On the mock, the triage result and every Resolution step turn come from the case's `mock` field: `{"triage": [output], "resolve": [turn 0, turn 1, ...]}`. A turn after an approved action is the next entry in the list.
-- Retrieval recall@3 uses the real retriever, so `make setup` must have built the index.
+- Retrieval recall@3 measures the retriever itself, with the real index (`make setup` builds it). Each case with expected runbooks is searched with the same query the workflow uses, even when the ticket gate escalates the ticket before the workflow reaches retrieval.
 
 ## Labelling conventions
 - `ticket.id` is the case `id`. Tool arguments that name the ticket (`get_ticket`) use it too.
