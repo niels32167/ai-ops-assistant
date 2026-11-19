@@ -1,8 +1,9 @@
 """Issue 15: contract tests for the OpenAI-family adapter (Azure OpenAI and OpenAI).
 
-Each case runs once with the OpenAI client and once with the Azure OpenAI client: both
-use the Responses API, only the endpoint and the credentials differ. The real SDK talks
-to a mock HTTP transport; no test makes a live call.
+The same cases as the Anthropic contract tests. Each runs once with the OpenAI client
+and once with the Azure OpenAI client: both use the Responses API, only the endpoint
+and the credentials differ. The real SDK talks to a mock HTTP transport; no test makes
+a live call.
 """
 
 from __future__ import annotations

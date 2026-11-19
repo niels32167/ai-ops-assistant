@@ -1,4 +1,4 @@
-# ADR-0001: Use a provider-agnostic LLM layer, with a mock and a real provider
+# ADR-0001: Use a provider-agnostic LLM layer, with a mock and two real providers
 
 - **Status:** Proposed
 - **Date:** 2026-11-19
@@ -13,9 +13,7 @@ LLM providers differ in quality, price, latency, data residency and contract ter
 3. **A thin in-house interface** (`complete(messages, schema, tools) → result + usage`) with one adapter per provider, plus a deterministic **mock** adapter.
 
 ## Decision
-Option 3, with two adapters in the MVP: **mock** and **Azure OpenAI**. The interface is small, so owning it costs little. Azure OpenAI matches enterprise and Microsoft settings. Its adapter also accepts plain OpenAI (`LLM_PROVIDER=openai`): the API and SDK are the same and only the client differs, so supporting both costs one constructor and lets the repo run with either key.
-
-An Anthropic adapter was planned as a second real provider and built in issue 14, then removed (2026-11-19): the author works with OpenAI models only and has no Anthropic key, so the adapter could never run live. The interface keeps everything provider-specific inside the adapter, so a second provider can be added later without touching the workflow.
+Option 3, with three adapters in the MVP: **mock**, **Anthropic** and **Azure OpenAI**. The interface is small, so owning it costs little. Two real adapters show the abstraction actually works and produce a two-column results table. Azure OpenAI is chosen over plain OpenAI because it matches enterprise and Microsoft settings. Its adapter also accepts plain OpenAI (`LLM_PROVIDER=openai`): the API and SDK are the same and only the client differs, so supporting both costs one constructor and lets the repo run with either key.
 
 ## Consequences
 

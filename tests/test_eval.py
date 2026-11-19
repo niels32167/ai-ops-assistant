@@ -209,7 +209,7 @@ def test_model_quality_metrics_are_report_only_on_the_mock() -> None:
     config = load_eval_config(THRESHOLDS)
 
     on_mock = run([wrong_category], config=config, provider="mock")
-    on_provider = run([wrong_category], config=config, provider="openai")
+    on_provider = run([wrong_category], config=config, provider="anthropic")
 
     assert on_mock.metric("category_accuracy").value == 0.0
     assert "category_accuracy" not in on_mock.misses

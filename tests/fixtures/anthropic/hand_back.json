@@ -1,0 +1,22 @@
+{
+  "id": "msg_01Back",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "```json\n{\"kind\": \"hand_back\", \"note\": \"Usage on app-test-01 is 93%; RB-002 suggests clearing /var/tmp.\", \"cited_chunk_ids\": [\"RB-002#checks\"]}\n```"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 2600,
+    "output_tokens": 80,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "service_tier": "standard"
+  }
+}

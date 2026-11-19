@@ -50,6 +50,6 @@ Location: `evals/datasets/`. One record per ticket (JSON Lines). Target size: ~1
 - Use a different provider for judging than for answering (e.g. judge Anthropic runs with Azure OpenAI and vice versa).
 
 ## Outputs
-- Scorecard (markdown) with overall metrics and per-slice results, per provider (mock, OpenAI or Azure OpenAI)
+- Scorecard (markdown) with overall metrics and per-slice results, per provider (mock, Anthropic, Azure OpenAI)
 - Confusion matrix and triage-confidence calibration chart → `docs/images/`
 - List of failed cases with model output, for review

@@ -3,7 +3,7 @@
 # Settings for a real provider come from .env (see .env.example). Without it, the
 # demo and the eval use the offline mock.
 -include .env
-export OPENAI_API_KEY AZURE_OPENAI_API_KEY AZURE_OPENAI_ENDPOINT \
+export ANTHROPIC_API_KEY OPENAI_API_KEY AZURE_OPENAI_API_KEY AZURE_OPENAI_ENDPOINT \
 	AZURE_OPENAI_API_VERSION LLM_MODEL LLM_PRICE_INPUT_PER_MTOK LLM_PRICE_OUTPUT_PER_MTOK \
 	LLM_TIMEOUT_SECONDS
 LLM_PROVIDER ?= mock
