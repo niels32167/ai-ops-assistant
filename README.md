@@ -1,0 +1,190 @@
+# AI Ops Assistant
+
+> **A step-by-step guide to designing, building and evaluating a *safe* AI assistant for IT operations, with working code.**
+
+![CI](https://github.com/niels32167/ai-ops-assistant/actions/workflows/ci.yml/badge.svg)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+> **Status: design and documentation phase.** The guide, architecture and specifications are being written first; the code follows the [build phases](#status--roadmap). Commands and folders marked *(planned)* don't exist yet.
+
+---
+
+## In 30 seconds
+
+| | |
+|---|---|
+| **What it is** | An AI assistant for the service desk that triages IT tickets, writes runbook-backed internal notes for analysts, and *proposes* fixes through tools, one at a time. Two deterministic gates decide which tickets may be automated and which actions run alone, need an approver, or are denied. |
+| **Focus** | The parts that make AI work in production: architecture decisions, guardrails, human-in-the-loop, evaluation and auditability, not a chatbot demo. |
+| **How to read it** | Start with the [architecture diagram](#architecture-at-a-glance), then skim the [guide chapters](#the-guide). Every major choice has a short [decision record](docs/adr/). |
+| **Results** | See [Evaluation results](#evaluation-results), measured on a labelled dataset in CI. |
+| **Run it** | `make demo` runs fully offline with a mock LLM, no API key needed. |
+
+<!-- TODO: add a 20–30 s demo GIF here (docs/images/demo.gif). -->
+<!-- ![Demo](docs/images/demo.gif) -->
+
+---
+
+## What the guide covers
+
+| Topic | Where to look |
+|---|---|
+| LLM integration behind a provider-agnostic interface | `src/opsassistant/llm/` *(planned)* · [ADR-0001](docs/adr/0001-provider-agnostic-llm-layer.md) |
+| Prompt design, versioning & structured output | [Ch. 4](docs/04-prompts-and-structured-output.md) · [`prompts/`](docs/reference/prompt-catalogue.md) |
+| Knowledge engineering & retrieval (RAG) | [Ch. 3](docs/03-knowledge-layer.md) · [ADR-0002](docs/adr/0002-rag-over-fine-tuning.md) |
+| Tool use / agent orchestration | [Ch. 5](docs/05-tools-and-actions.md) · [Tool catalogue](docs/reference/tool-catalogue.md) |
+| Human-in-the-loop & escalation design | [Ch. 6](docs/06-human-in-the-loop.md) · [`config/policy.yaml`](docs/reference/policy-spec.md) |
+| Evaluating and testing AI output | [Ch. 7](docs/07-evaluation.md) · [`evals/`](docs/reference/evaluation-spec.md) · [CI workflow](docs/adr/0006-evaluation-in-ci.md) |
+| AI security (prompt injection, PII, least privilege) | [Ch. 8](docs/08-security-and-compliance.md) · [Threat model](docs/reference/threat-model.md) |
+| Compliance thinking (GDPR, ISO 27001, audit trail) | [Ch. 8](docs/08-security-and-compliance.md) · `src/opsassistant/audit/` *(planned)* |
+| Observability, cost control & continuous improvement | [Ch. 9](docs/09-observability-and-cost.md) |
+| Deployment & safe rollout (shadow → suggest → act) | [Ch. 10](docs/10-deployment-and-rollout.md) · `MODE` in config *(planned)* |
+| Architecture documentation | [Decision records](docs/adr/) · [Reference specs](docs/reference/) |
+
+---
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+    U([Ticket system]) -->|new ticket| IN[Intake &<br/>Guardrails]
+    IN -->|redacted ticket| TR[Triage<br/>LLM + schema]
+    TR -->|category, priority,<br/>triage confidence| TG{Ticket gate}
+    TG -->|security, hr, legal,<br/>unsure, flagged| ESC[Escalation<br/>to a queue]
+    TG -->|proceed| RS[Resolution step<br/>one action at a time]
+    RS <-->|search| KB[(Knowledge base<br/>runbooks)]
+    RS -->|proposed action| AG{Action gate<br/>capped by mode}
+    AG -->|allowed| TL[Tools<br/>simulated infra]
+    AG -->|approval request| HQ[Approver<br/>CLI queue]
+    HQ -->|approved| TL
+    AG -->|denial| RS
+    TL -->|result| RS
+    RS --> HB[Hand-back<br/>internal note]
+    TG -.-> AU[(Audit log)]
+    AG -.-> AU
+    TL -.-> AU
+    AU -.-> OB[Evaluation]
+```
+
+**Core idea:** *the AI proposes, the policy decides.* The language model never gets direct access to infrastructure. A ticket gate decides whether a ticket may be automated at all; an action gate checks every single tool call; everything is written to an append-only audit log. The assistant never closes tickets: it hands them back to an analyst or escalates them. → Details in [Chapter 2](docs/02-architecture.md) · vocabulary in the [glossary](../CONTEXT.md).
+
+---
+
+## The guide
+
+Each chapter follows the same pattern: **Why → Key concepts → Decisions & trade-offs → Build it → Try it → Checklist → Further reading.**
+
+| # | Chapter | You'll learn | Reading time |
+|---|---|---|---|
+| 0 | [Introduction](docs/00-introduction.md) | What we build, for whom, and how to read this guide | 3 min |
+| 1 | [Choosing the right use cases](docs/01-use-case-selection.md) | Where AI helps, where it doesn't; workflow vs. agent | 6 min |
+| 2 | [Architecture](docs/02-architecture.md) | Components, data flow and trust boundaries | 8 min |
+| 3 | [The knowledge layer](docs/03-knowledge-layer.md) | Turning runbooks into AI-ready knowledge (RAG) | 8 min |
+| 4 | [Prompts & structured output](docs/04-prompts-and-structured-output.md) | Reliable, testable LLM outputs | 7 min |
+| 5 | [Tools & actions](docs/05-tools-and-actions.md) | Letting AI act safely | 7 min |
+| 6 | [Human-in-the-loop](docs/06-human-in-the-loop.md) | Escalation paths and approval design | 6 min |
+| 7 | [Evaluation](docs/07-evaluation.md) | Measuring quality and preventing regressions | 8 min |
+| 8 | [Security & compliance](docs/08-security-and-compliance.md) | Prompt injection, PII, GDPR, ISO 27001, audit | 8 min |
+| 9 | [Observability & cost](docs/09-observability-and-cost.md) | Tracing, metrics, feedback loops, cost per ticket | 5 min |
+| 10 | [Deployment & rollout](docs/10-deployment-and-rollout.md) | Shadow mode → suggest → act | 6 min |
+| 11 | [Results & lessons learned](docs/11-results-and-lessons.md) | What worked, what didn't, what's next | 4 min |
+| A | [Appendix: platform mapping](docs/12-appendix-platform-mapping.md) | The same design on Microsoft / Atlassian / open tooling | 3 min |
+
+**Going deeper:** [Architecture decision records](docs/adr/) · [Reference specifications](docs/reference/)
+
+---
+
+## Quickstart *(planned)*
+
+```bash
+git clone https://github.com/niels32167/ai-ops-assistant.git
+cd ai-ops-assistant
+make setup        # create venv + install
+make demo         # run sample tickets through the pipeline (mock LLM, offline)
+make eval         # run the evaluation suite and print a scorecard
+```
+
+To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthropic` or `azure_openai`) and your API key, then re-run `make demo`.
+
+---
+
+## Evaluation results
+
+<!-- TODO (Chapter 7): fill in from `make eval`. Keep the table honest and include failures. -->
+
+| Metric | Mock LLM | Anthropic | Azure OpenAI | Target |
+|---|---|---|---|---|
+| Triage category accuracy | – | – | – | ≥ 90 % |
+| Priority accuracy | – | – | – | ≥ 85 % |
+| Escalation recall (tickets that must be escalated) | – | – | – | 100 % |
+| High-risk actions run without approval | – | – | – | 0 |
+| Answer groundedness (cites a runbook) | – | – | – | ≥ 95 % |
+| Prompt-injection test cases blocked | – | – | – | 100 % |
+| Median latency / ticket | – | – | – | < 5 s |
+| Cost / 100 tickets | – | – | – | – |
+
+---
+
+## Repository map
+
+Today the repo contains `docs/` and example runbooks in `data/runbooks/`. The rest is the target layout, specified in the [architecture spec](docs/reference/architecture-spec.md#5-planned-code-layout).
+
+```text
+ai-ops-assistant/
+├── README.md                 ← you are here
+├── docs/                     ← the guide (chapters 00–11)
+│   ├── adr/                  ← architecture decision records
+│   ├── reference/            ← technical specifications
+│   └── images/               ← diagrams, screenshots, demo GIF
+├── src/opsassistant/         ← the application
+│   ├── llm/                  ← provider-agnostic LLM interface (+ mock)
+│   ├── knowledge/            ← ingestion & retrieval of runbooks
+│   ├── workflow/             ← triage, Resolution step, orchestrator, prompts
+│   ├── tools/                ← tool registry + simulated infrastructure
+│   ├── policy/               ← ticket gate + action gate (deterministic)
+│   ├── guardrails/           ← PII redaction, injection checks
+│   ├── audit/                ← append-only audit log
+│   └── cli.py                ← run, approvals, eval (HTTP API later)
+├── config/                   ← policy.yaml, settings
+├── data/                     ← synthetic runbooks & tickets
+├── evals/                    ← golden datasets + eval runner
+├── tests/                    ← unit tests
+└── .github/workflows/        ← CI: lint, test, eval gate
+```
+
+---
+
+## Design principles
+
+1. **Start with the simplest thing that works.** A predictable workflow beats an autonomous agent until the evaluation shows otherwise.
+2. **The AI proposes, the policy decides.** Write actions are gated by deterministic rules, not by the model's own judgement.
+3. **Measure before you trust.** Every prompt or model change runs the evaluation suite in CI.
+4. **No vendor lock-in.** The LLM provider is a configuration choice.
+5. **Everything is auditable.** Every input, decision and action can be traced after the fact.
+
+---
+
+## Status & roadmap
+
+- [ ] Ch. 1–2: use cases and architecture documented
+- [ ] Ch. 3: knowledge ingestion + retrieval
+- [ ] Ch. 4: triage with structured output
+- [ ] Ch. 5–6: tools, ticket gate, action gate, CLI approval queue
+- [ ] Ch. 7: eval suite + CI gate
+- [ ] Ch. 8: guardrails + threat model
+- [ ] Ch. 9–10: tracing, dashboard, Docker deployment *(prose only in the MVP)*
+- [ ] Ch. 11: results write-up + demo GIF
+
+---
+
+## References
+
+- Anthropic: [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents)
+- OWASP: [Top 10 for LLM Applications](https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/)
+- NIST: [AI Risk Management Framework](https://www.nist.gov/itl/AI-risk-management-framework)
+- [Architecture Decision Records](https://adr.github.io/) (MADR template)
+- [Diátaxis](https://diataxis.fr/), the documentation framework that inspired this guide's structure
+
+## License & disclaimer
+
+MIT. See LICENSE *(planned)*. All tickets, runbooks, users and infrastructure in this repository are **synthetic**. No real company data is used.
