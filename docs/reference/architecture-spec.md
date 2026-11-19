@@ -7,7 +7,7 @@
 | Component | Input | Output | Notes |
 |---|---|---|---|
 | Guardrails (intake) | Raw ticket | Redacted ticket + risk flags | Deterministic; runs before any LLM call |
-| LLM interface | Messages, optional schema, optional tools | Validated result, token usage, latency | Adapters: mock, Anthropic, Azure OpenAI ([ADR-0001](../adr/0001-provider-agnostic-llm-layer.md)) |
+| LLM interface | Messages, optional schema, optional tools | Validated result, token usage, latency | Adapters: mock, OpenAI-family (Azure OpenAI and OpenAI) ([ADR-0001](../adr/0001-provider-agnostic-llm-layer.md)) |
 | Triage | Redacted ticket | `TriageResult` | Prompt `triage_v*` |
 | Ticket gate | `TriageResult`, risk flags | `TicketGateDecision` | Deterministic; reads [policy config](policy-spec.md#ticket-gate) |
 | Retriever | Query text, filters | List of `RunbookChunk` with scores | Hybrid: BM25 + local embedding model ([ADR-0008](../adr/0008-hybrid-retrieval-local-embeddings.md)) |
@@ -136,8 +136,8 @@ Runbooks deliberately have **no risk level**. Risk belongs to tools only ([ADR-0
 ## 4. Configuration
 | Setting | Example | Notes |
 |---|---|---|
-| `LLM_PROVIDER` | mock · anthropic · openai · azure_openai | [ADR-0001](../adr/0001-provider-agnostic-llm-layer.md) |
-| `LLM_MODEL` | provider-specific | Anthropic: `claude-opus-5-5` by default. OpenAI: required. Azure: the deployment name |
+| `LLM_PROVIDER` | mock · openai · azure_openai | [ADR-0001](../adr/0001-provider-agnostic-llm-layer.md) |
+| `LLM_MODEL` | provider-specific | Required. On Azure, the deployment name |
 | `LLM_PRICE_INPUT_PER_MTOK`, `LLM_PRICE_OUTPUT_PER_MTOK` | 2.0, 8.0 | OpenAI and Azure only, in US dollars per million tokens; required so the cost limit works |
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION` | `https://<resource>.openai.azure.com` | Azure only. The adapter uses the Responses API, so the API version must include it |
 | `LLM_TIMEOUT_SECONDS` | 60 | Per call; timeouts are retried by the interface, not the SDK |
@@ -153,7 +153,7 @@ Runbooks deliberately have **no risk level**. Risk belongs to tools only ([ADR-0
 src/opsassistant/
 ├── models.py              # data model above
 ├── config.py              # settings loading
-├── llm/                   # interface + adapters (mock, anthropic, azure_openai)
+├── llm/                   # interface + adapters (mock, openai_adapter for Azure OpenAI and OpenAI)
 ├── knowledge/             # ingest.py, retriever.py (BM25 + local embeddings)
 ├── workflow/              # triage.py, resolution.py, orchestrator.py, prompts/
 ├── tools/                 # registry.py, simulated_env.py

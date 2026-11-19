@@ -99,7 +99,7 @@ flowchart TB
 ## Key decisions
 | # | Decision | ADR |
 |---|---|---|
-| 1 | Provider-agnostic LLM layer: mock + Anthropic + Azure OpenAI | [ADR-0001](adr/0001-provider-agnostic-llm-layer.md) |
+| 1 | Provider-agnostic LLM layer: mock + Azure OpenAI / OpenAI | [ADR-0001](adr/0001-provider-agnostic-llm-layer.md) |
 | 2 | Retrieval (RAG) instead of fine-tuning | [ADR-0002](adr/0002-rag-over-fine-tuning.md) |
 | 3 | Fixed workflow; one bounded Resolution step, one action at a time | [ADR-0003](adr/0003-workflow-first-agent-later.md) |
 | 4 | Two deterministic gates (ticket + action), capped by the mode | [ADR-0004](adr/0004-policy-gate-for-actions.md) |

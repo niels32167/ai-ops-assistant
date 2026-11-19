@@ -8,7 +8,7 @@ Format: a lightweight version of [MADR](https://adr.github.io/madr/), see [`temp
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](0001-provider-agnostic-llm-layer.md) | Provider-agnostic LLM layer: mock + Anthropic + Azure OpenAI | Proposed |
+| [0001](0001-provider-agnostic-llm-layer.md) | Provider-agnostic LLM layer: mock + Azure OpenAI / OpenAI | Proposed |
 | [0002](0002-rag-over-fine-tuning.md) | Use retrieval (RAG) instead of fine-tuning | Proposed |
 | [0003](0003-workflow-first-agent-later.md) | Fixed workflow; one bounded Resolution step, one action at a time | Proposed |
 | [0004](0004-policy-gate-for-actions.md) | Two deterministic gates (ticket + action), capped by the mode | Proposed |

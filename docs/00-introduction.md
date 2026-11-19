@@ -39,7 +39,7 @@ The assistant works **for the service desk team**, not for the person who raised
 
 ## Scope and non-goals
 - Simulated infrastructure, so anyone can run it safely.
-- Provider-agnostic: a mock plus Anthropic and Azure OpenAI ([ADR-0001](adr/0001-provider-agnostic-llm-layer.md)).
+- Provider-agnostic: a mock plus Azure OpenAI and OpenAI ([ADR-0001](adr/0001-provider-agnostic-llm-layer.md)).
 - Not a production product. No real credentials or real systems.
 - No model training or fine-tuning (see [ADR-0002](adr/0002-rag-over-fine-tuning.md)).
 

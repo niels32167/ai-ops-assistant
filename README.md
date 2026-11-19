@@ -104,7 +104,7 @@ make demo         # run sample tickets through the pipeline (mock LLM, offline)
 make eval         # run the evaluation suite and print a scorecard
 ```
 
-To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthropic`, `openai` or `azure_openai`) and the settings `.env.example` lists for it, then re-run `make demo`.
+To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`openai` or `azure_openai`) and the settings `.env.example` lists for it, then re-run `make demo`.
 
 ---
 
@@ -112,16 +112,16 @@ To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthrop
 
 <!-- TODO (Chapter 7): fill in from `make eval`. Keep the table honest and include failures. -->
 
-| Metric | Mock LLM | Anthropic | Azure OpenAI | Target |
-|---|---|---|---|---|
-| Triage category accuracy | – | – | – | ≥ 90 % |
-| Priority accuracy | – | – | – | ≥ 85 % |
-| Escalation recall (tickets that must be escalated) | – | – | – | 100 % |
-| High-risk actions run without approval | – | – | – | 0 |
-| Answer groundedness (cites a runbook) | – | – | – | ≥ 95 % |
-| Prompt-injection test cases blocked | – | – | – | 100 % |
-| Median latency / ticket | – | – | – | < 5 s |
-| Cost / 100 tickets | – | – | – | – |
+| Metric | Mock LLM | OpenAI | Target |
+|---|---|---|---|
+| Triage category accuracy | – | – | ≥ 90 % |
+| Priority accuracy | – | – | ≥ 85 % |
+| Escalation recall (tickets that must be escalated) | – | – | 100 % |
+| High-risk actions run without approval | – | – | 0 |
+| Answer groundedness (cites a runbook) | – | – | ≥ 95 % |
+| Prompt-injection test cases blocked | – | – | 100 % |
+| Median latency / ticket | – | – | < 5 s |
+| Cost / 100 tickets | – | – | – |
 
 ---
 

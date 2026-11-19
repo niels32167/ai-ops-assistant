@@ -51,8 +51,8 @@ flowchart LR
 ## Try it
 ```bash
 make eval                         # mock LLM
-LLM_PROVIDER=anthropic make eval     # real model (needs API key)
-LLM_PROVIDER=azure_openai make eval  # second provider, for the comparison table
+LLM_PROVIDER=openai make eval        # real model (needs an API key and costs money)
+LLM_PROVIDER=azure_openai make eval  # the same adapter on Azure
 ```
 
 ## Checklist

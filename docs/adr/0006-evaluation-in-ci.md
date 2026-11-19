@@ -29,5 +29,5 @@ Benefits:
 
 Costs and trade-offs:
 - Every test case needs two kinds of label, which makes labelling slower.
-- Real-provider evals cost money and aren't deterministic. CI runs against the mock provider on every PR, and against Anthropic and Azure OpenAI on demand or nightly.
+- Real-provider evals cost money and aren't deterministic. CI runs against the mock provider on every PR, and against the real provider (OpenAI or Azure OpenAI) on demand or nightly.
 - Thresholds have to be maintained as the dataset grows.
