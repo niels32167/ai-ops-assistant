@@ -321,6 +321,46 @@ def test_a_failed_llm_call_is_kept_as_the_error_and_the_escalation_reason() -> N
     assert result.escalation_reason == result.errors[0]
 
 
+def test_a_reason_over_several_lines_is_kept_whole_and_shown_on_one_line() -> None:
+    reason = "The volume belongs to the DBA team.\nThey own the backups too."
+    case = eval_case(
+        mock={"triage": [triage_output()], "resolve": [{"kind": "escalation", "reason": reason}]}
+    )
+
+    scorecard = run([case])
+
+    assert scorecard.results[0].escalation_reason == (
+        "The Resolution step asked for an escalation: "
+        "The volume belongs to the DBA team.\nThey own the backups too."
+    )
+    assert (
+        "- Escalation reason: The Resolution step asked for an escalation: "
+        "The volume belongs to the DBA team. They own the backups too.\n"
+    ) in render_markdown(scorecard, dataset="cases.jsonl")
+
+
+def test_a_triage_call_that_fails_leaves_no_triage_and_records_the_error() -> None:
+    invalid = {"category": "not-a-category"}
+    case = eval_case(mock={"triage": [invalid, invalid]})
+
+    result = run([case]).results[0]
+
+    assert result.triage is None
+    assert len(result.errors) == 1
+    assert result.errors[0].startswith("The model returned invalid output for triage")
+    assert result.escalation_reason == result.errors[0]
+
+
+def test_a_limit_that_stops_the_ticket_is_recorded_as_the_error() -> None:
+    looping = [action_output("get_ticket", {"ticket_id": "E-900"})] * 8
+    case = eval_case(mock={"triage": [triage_output()], "resolve": looping})
+
+    result = run([case]).results[0]
+
+    assert result.errors == ["Step limit reached: 8 Resolution step turns."]
+    assert result.escalation_reason == result.errors[0]
+
+
 def test_a_failed_escalation_shows_its_reason_and_errors_instead_of_the_note() -> None:
     invalid = {"kind": "fix_it_yourself"}
     case = eval_case(mock={"triage": [triage_output()], "resolve": [invalid, invalid]})
@@ -330,6 +370,9 @@ def test_a_failed_escalation_shows_its_reason_and_errors_instead_of_the_note() -
     assert "- Escalation reason: The model returned invalid output for resolve" in markdown
     assert "- Error recorded: The model returned invalid output for resolve" in markdown
     assert "- Internal note: Escalated to" not in markdown
+
+
+# The scorecard
 
 
 def test_the_scorecard_shows_metrics_slices_and_failed_cases_with_outputs() -> None:
@@ -345,6 +388,7 @@ def test_the_scorecard_shows_metrics_slices_and_failed_cases_with_outputs() -> N
     assert "### E-902" in markdown
     assert "priority: expected P1, got P3" in markdown
     assert "infrastructure P3" in markdown  # the triage output
+    assert "- Internal note: Triage: infrastructure, P3" in markdown  # a hand-back keeps it
     assert "—" not in markdown  # no em dashes
 
 

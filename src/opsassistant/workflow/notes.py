@@ -12,13 +12,15 @@ from opsassistant.models import ActionRecord, TicketGateDecision, TriageResult
 
 REASON = "Reason: "
 """Starts the line of an escalation note that says why the ticket was escalated."""
+TRIAGE = "Triage: "
+"""Starts the triage line, which follows the reason on an escalation note."""
 
 
 def _triage_line(triage: TriageResult | None) -> str:
     if triage is None:
-        return "Triage: not available."
+        return f"{TRIAGE}not available."
     return (
-        f"Triage: {triage.category.value}, {triage.priority.value}, "
+        f"{TRIAGE}{triage.category.value}, {triage.priority.value}, "
         f"triage confidence {triage.confidence:.2f}."
     )
 
@@ -74,8 +76,17 @@ def escalation_note(
 
 
 def escalation_reason(note: str) -> str | None:
-    """The reason line of an escalation note, without its label; None if it has none."""
-    for line in note.splitlines():
+    """The reason on an escalation note, without its label; None if it has none.
+
+    A reason can run over several lines, up to the triage line that follows it.
+    """
+    lines = note.splitlines()
+    for start, line in enumerate(lines):
         if line.startswith(REASON):
-            return line.removeprefix(REASON)
+            reason = [line.removeprefix(REASON)]
+            for more in lines[start + 1 :]:
+                if more.startswith(TRIAGE):
+                    break
+                reason.append(more)
+            return "\n".join(reason)
     return None

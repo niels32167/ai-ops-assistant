@@ -192,14 +192,14 @@ def _run_case(
         error=error,
         hand_back=_hand_back(trail, outcome, guard(ticket).ticket),
         escalation_reason=_escalation_reason(outcome),
-        errors=[str(e.payload.get("error")) for e in trail if e.step is AuditStep.error],
+        errors=_errors(trail),
     )
 
 
 def _escalation_reason(outcome: TicketOutcome | None) -> str | None:
-    if outcome is None or outcome.outcome is not TicketOutcomeKind.escalation:
-        return None
-    return notes.escalation_reason(outcome.internal_note)
+    if outcome is not None and outcome.outcome is TicketOutcomeKind.escalation:
+        return notes.escalation_reason(outcome.internal_note)
+    return None
 
 
 def _hand_back(
@@ -269,6 +269,10 @@ def _triage(trail: list[AuditEvent]) -> TriageResult | None:
         if event.step is AuditStep.triage and "output" in event.payload:
             return TriageResult.model_validate(event.payload["output"])
     return None
+
+
+def _errors(trail: list[AuditEvent]) -> list[str]:
+    return [str(event.payload["error"]) for event in trail if event.step is AuditStep.error]
 
 
 def _usage(trail: list[AuditEvent]) -> Usage:

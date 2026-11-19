@@ -46,12 +46,18 @@ def _case_output(result: CaseResult) -> list[str]:
     lines.append(f"- Actions: {describe_actions(result.actions)}")
     lines.append(f"- Top 3 retrieved: {', '.join(result.top_chunk_ids) or 'nothing'}")
     if result.escalated:
-        lines.append(f"- Escalation reason: {result.escalation_reason or 'none given'}")
+        reason = result.escalation_reason or "not found on the internal note"
+        lines.append(f"- Escalation reason: {_one_line(reason)}")
     elif outcome is not None and outcome.internal_note:
         first = outcome.internal_note.strip().splitlines()[0]
         lines.append(f"- Internal note: {first}")
-    lines += [f"- Error recorded: {error}" for error in result.errors]
+    lines += [f"- Error recorded: {_one_line(error)}" for error in result.errors]
     return lines
+
+
+def _one_line(text: str) -> str:
+    """Keeps a list item on one line when the text has line breaks of its own."""
+    return " ".join(text.split())
 
 
 def render_summary(scorecard: Scorecard, scorecard_path: Path) -> str:
