@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from opsassistant.assistant import Assistant
-from opsassistant.audit.log import InMemoryAuditLog
+from opsassistant.audit.log import AuditLog, InMemoryAuditLog
 from opsassistant.clock import ManualClock
 from opsassistant.config import Limits
 from opsassistant.llm.mock import MockLLM
@@ -59,6 +59,11 @@ approval:
   approvers: [a-101, a-102, u-1003]
   timeout_minutes: 60
 """
+
+
+def make_audit_log() -> AuditLog:
+    """Swapped per test run by conftest.py, so scenarios run against each implementation."""
+    return InMemoryAuditLog()
 
 
 def policy_with(**sections: Any) -> str:
@@ -130,7 +135,7 @@ class Harness:
         self.llm = llm or MockLLM()
         self.limits = limits or Limits()
         self.estate = SimulatedEstate.seeded()
-        self.audit_log = InMemoryAuditLog()
+        self.audit_log = make_audit_log()
         self.clock = ManualClock(START)
         self.store: StateStore = store or InMemoryStateStore()
         self.policy = PolicyConfig.from_yaml(policy_yaml)
