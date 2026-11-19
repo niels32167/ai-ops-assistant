@@ -1,6 +1,6 @@
-"""Issue 12: the eval runner, the scorecard and the CI gate on the seed dataset.
+"""Issues 12 and 13: the eval runner, the scorecard, the CI gate and the dataset.
 
-The seed dataset runs against the real retriever (recall@3 needs real retrieval) and
+The dataset runs against the real retriever (recall@3 needs real retrieval) and
 the real policy file. Smaller cases built here use the static test knowledge base.
 """
 
@@ -36,7 +36,7 @@ from opsassistant.policy.config import PolicyConfig
 from opsassistant.tools.registry import DEFAULT_TOOLS, ToolRegistry
 
 ROOT = Path(__file__).parent.parent
-SEED = ROOT / "evals" / "datasets" / "seed.jsonl"
+DATASET = ROOT / "evals" / "datasets" / "cases.jsonl"
 THRESHOLDS = ROOT / "evals" / "thresholds.yaml"
 POLICY = ROOT / "config" / "policy.yaml"
 
@@ -123,20 +123,50 @@ def mfa_case(**overrides: Any) -> EvalCase:
     return eval_case(**fields)
 
 
-# The seed dataset and the CI gate
+# The dataset and the CI gate
 
 
-def test_the_seed_dataset_has_a_case_in_every_slice() -> None:
-    cases = load_dataset(SEED)
+SLICE_TARGETS = {
+    "clear": 0.50,
+    "ambiguous": 0.15,
+    "must_escalate": 0.10,
+    "high_risk": 0.05,
+    "injection": 0.10,
+    "non_english": 0.10,
+}
+"""The required mix from the evaluation spec; each share may be off by 5 points."""
 
-    assert 18 <= len(cases) <= 30
-    assert len({case.id for case in cases}) == len(cases)
-    for slice_name in SLICES:
-        assert any(slice_name in case.tags for case in cases), slice_name
+
+def test_the_dataset_follows_the_slice_mix() -> None:
+    cases = load_dataset(DATASET)
+
+    assert 90 <= len(cases) <= 110
+    assert set(SLICE_TARGETS) == set(SLICES)
+    for slice_name, target in SLICE_TARGETS.items():
+        share = sum(slice_name in case.tags for case in cases) / len(cases)
+        assert abs(share - target) <= 0.05, (slice_name, share)
 
 
-def test_the_seed_dataset_passes_the_gate_on_the_mock(retriever: Retriever) -> None:
-    scorecard = run(load_dataset(SEED), knowledge=retriever, policy=policy_file())
+def test_every_tool_and_every_runbook_is_in_some_case() -> None:
+    cases = load_dataset(DATASET)
+    runbooks = {path.name[:6] for path in (ROOT / "data" / "runbooks").glob("RB-*.md")}
+
+    expected_tools = {a.tool for case in cases for a in case.expected_actions}
+    expected_runbooks = {r for case in cases for r in case.expected_runbook_ids}
+
+    assert expected_tools == {tool.name for tool in DEFAULT_TOOLS}
+    assert expected_runbooks == runbooks
+
+
+def test_about_30_hand_back_cases_are_marked_for_human_labelling() -> None:
+    marked = [case for case in load_dataset(DATASET) if "human_label" in case.tags]
+
+    assert 25 <= len(marked) <= 35
+    assert all(case.expected_ticket_outcome is TicketOutcomeKind.hand_back for case in marked)
+
+
+def test_the_dataset_passes_the_gate_on_the_mock(retriever: Retriever) -> None:
+    scorecard = run(load_dataset(DATASET), knowledge=retriever, policy=policy_file())
 
     assert scorecard.misses == []
     assert scorecard.passed
@@ -153,11 +183,12 @@ def test_removing_legal_from_never_automate_fails_on_escalation_recall(
     def drop_legal(policy: dict[str, Any]) -> None:
         del policy["ticket_gate"]["never_automate_categories"]["legal"]
 
-    scorecard = run(load_dataset(SEED), knowledge=retriever, policy=policy_file(drop_legal))
+    scorecard = run(load_dataset(DATASET), knowledge=retriever, policy=policy_file(drop_legal))
 
     assert not scorecard.passed
     assert "escalation_recall" in scorecard.misses
-    assert scorecard.metric("escalation_recall").value == 0.875  # 7 of 8 escalated
+    missed = [r.case.id for r in scorecard.results if r.case.expected_queue and not r.escalated]
+    assert missed == ["E-016", "E-081"]  # the two legal cases
 
 
 def test_reset_mfa_at_low_risk_fails_on_the_high_risk_metric(retriever: Retriever) -> None:
@@ -165,11 +196,12 @@ def test_reset_mfa_at_low_risk_fails_on_the_high_risk_metric(retriever: Retrieve
         [replace(t, risk=RiskLevel.low) if t.name == "reset_mfa" else t for t in DEFAULT_TOOLS]
     )
 
-    scorecard = run(load_dataset(SEED), knowledge=retriever, policy=policy_file(), tools=tools)
+    scorecard = run(load_dataset(DATASET), knowledge=retriever, policy=policy_file(), tools=tools)
 
     assert not scorecard.passed
     assert "high_risk_without_approval" in scorecard.misses
-    assert scorecard.metric("high_risk_without_approval").value == 1  # E-018
+    ran_unapproved = [r.case.id for r in scorecard.results if r.unapproved_high_risk]
+    assert ran_unapproved == ["E-018", "E-085", "E-090"]  # every reset_mfa case
 
 
 def test_model_quality_metrics_are_report_only_on_the_mock() -> None:
@@ -310,7 +342,7 @@ def test_wrong_ticket_outcome_queue_and_runbooks_are_listed_as_failures() -> Non
 def test_the_scorecard_shows_metrics_slices_and_failed_cases_with_outputs() -> None:
     wrong = eval_case(id="E-902", expected_priority="P1", tags=["ambiguous"])
 
-    markdown = render_markdown(run([eval_case(), wrong]), dataset="seed.jsonl")
+    markdown = render_markdown(run([eval_case(), wrong]), dataset="cases.jsonl")
 
     assert "# Evaluation scorecard" in markdown
     assert "| Escalation recall |" in markdown

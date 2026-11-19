@@ -26,7 +26,7 @@ from opsassistant.evals.scorecard import render_markdown, render_summary
 from opsassistant.models import ApprovalRequest, AuditEvent, AuditStep, TicketOutcome
 
 DEMO_APPROVER = "a-101"
-EVAL_DATASET = Path("evals/datasets/seed.jsonl")
+EVAL_DATASET = Path("evals/datasets/cases.jsonl")
 EVAL_THRESHOLDS = Path("evals/thresholds.yaml")
 EVAL_RESULTS = Path("evals/results")
 
