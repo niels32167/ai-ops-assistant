@@ -31,4 +31,6 @@ def triage(
         Message(role="system", content=PROMPT.text),
         Message(role="user", content=render_ticket(ticket)),
     )
-    return complete_structured(llm, PROMPT.ref, messages, TriageResult, sleep=sleep)
+    return complete_structured(
+        llm, PROMPT.ref, messages, TriageResult, sleep=sleep, ticket_id=ticket.id
+    )

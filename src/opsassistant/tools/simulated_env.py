@@ -9,7 +9,10 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
+
+from pydantic import TypeAdapter
 
 from opsassistant.models import Channel, Ticket, Visibility
 
@@ -145,6 +148,9 @@ def _seed_state() -> EstateState:
     )
 
 
+_STATE = TypeAdapter(EstateState)
+
+
 class SimulatedEstate:
     def __init__(self, seed: EstateState) -> None:
         self._seed = seed
@@ -153,6 +159,18 @@ class SimulatedEstate:
     @classmethod
     def seeded(cls) -> SimulatedEstate:
         return cls(_seed_state())
+
+    @classmethod
+    def load_or_seed(cls, path: Path) -> SimulatedEstate:
+        """The estate as the last CLI invocation left it, or the seed state."""
+        estate = cls.seeded()
+        if path.exists():
+            estate.state = _STATE.validate_json(path.read_bytes())
+        return estate
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_STATE.dump_json(self.state, indent=2))
 
     def reset(self) -> None:
         self.state = copy.deepcopy(self._seed)

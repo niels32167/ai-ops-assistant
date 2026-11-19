@@ -121,8 +121,10 @@ class Assistant:
             raise ApprovalRefusedError(f"{request_id} is already {request.status.value}")
         if self._clock.now() >= self._deadline(request):
             raise ApprovalRefusedError(f"{request_id} has timed out")
+        if approver == request.requester:
+            raise ApprovalRefusedError(
+                f"{approver} raised ticket {request.ticket_id} and can't approve its actions"
+            )
         if approver not in self._policy.approval.approvers:
             raise ApprovalRefusedError(f"{approver} does not have the approver role")
-        if approver == request.requester:
-            raise ApprovalRefusedError(f"{approver} raised ticket {request.ticket_id}")
         return request

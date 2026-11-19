@@ -50,6 +50,8 @@ class LLMRequest:
     messages: tuple[Message, ...]
     output_schema: dict[str, Any] | None = None
     tools: tuple[ToolSpec, ...] = ()
+    ticket_id: str | None = None
+    """Metadata for logging and the fixture mock; never sent to a provider."""
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,7 @@ def complete_structured(
     tools: tuple[ToolSpec, ...] = (),
     *,
     sleep: Callable[[float], None],
+    ticket_id: str | None = None,
 ) -> LLMResult[T]:
     """Call the model and validate its output against ``schema``, retrying as
     RETRY_POLICY says. The returned usage covers every attempt.
@@ -168,6 +171,7 @@ def complete_structured(
             messages=messages,
             output_schema=schema.model_json_schema(),
             tools=tools,
+            ticket_id=ticket_id,
         )
         try:
             raw = adapter.complete(request)

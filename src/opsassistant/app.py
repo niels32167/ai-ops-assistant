@@ -1,0 +1,91 @@
+"""Builds a ready-to-use Assistant from files and environment variables.
+
+The CLI and the demo use this. Runtime state (simulated estate, state store, audit
+log) lives in one folder, so separate CLI invocations continue where the last one
+stopped. Nothing here deletes it; `make demo` starts from an empty folder.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from opsassistant.assistant import Assistant
+from opsassistant.audit.log import JsonlAuditLog
+from opsassistant.clock import SystemClock
+from opsassistant.config import Limits, load_policy
+from opsassistant.knowledge.embeddings import FastEmbedder, data_dir
+from opsassistant.knowledge.index import KnowledgeIndex
+from opsassistant.knowledge.retriever import Retriever
+from opsassistant.llm.interface import LLMAdapter
+from opsassistant.llm.mock import FixtureLLM, Fixtures
+from opsassistant.models import Ticket
+from opsassistant.state.store import StateStore
+from opsassistant.tools.simulated_env import SimulatedEstate
+
+POLICY_FILE = Path("config/policy.yaml")
+SAMPLE_TICKETS = Path("data/tickets/demo.yaml")
+
+
+@dataclass(frozen=True)
+class SampleTicket:
+    ticket: Ticket
+    shows: str
+    mock: dict[str, list[Any]]
+
+
+def load_samples(path: Path = SAMPLE_TICKETS) -> list[SampleTicket]:
+    return [
+        SampleTicket(
+            ticket=Ticket.model_validate(item["ticket"]),
+            shows=item.get("shows", ""),
+            mock=item.get("mock", {}),
+        )
+        for item in yaml.safe_load(path.read_text(encoding="utf-8"))
+    ]
+
+
+def runtime_dir(environ: Mapping[str, str]) -> Path:
+    return Path(environ.get("OPSASSISTANT_RUNTIME_DIR", str(data_dir() / "runtime")))
+
+
+def make_llm(environ: Mapping[str, str], fixtures: Fixtures) -> LLMAdapter:
+    provider = environ.get("LLM_PROVIDER", "mock")
+    if provider == "mock":
+        return FixtureLLM(fixtures)
+    raise SystemExit(f"LLM_PROVIDER={provider} is not available yet; use mock.")
+
+
+def load_knowledge() -> Retriever:
+    embedder = FastEmbedder.from_cache()
+    return Retriever(KnowledgeIndex.load(data_dir() / "index"), embedder)
+
+
+@contextmanager
+def open_assistant(environ: Mapping[str, str] | None = None) -> Iterator[Assistant]:
+    """An Assistant on the persistent runtime state; the estate is saved on exit."""
+    environ = os.environ if environ is None else environ
+    folder = runtime_dir(environ)
+    estate_file = folder / "estate.json"
+    estate = SimulatedEstate.load_or_seed(estate_file)
+    fixtures = {sample.ticket.id: sample.mock for sample in load_samples()}
+    assistant = Assistant(
+        llm=make_llm(environ, fixtures),
+        estate=estate,
+        policy=load_policy(POLICY_FILE, environ),
+        audit_log=JsonlAuditLog(folder / "audit.jsonl"),
+        clock=SystemClock(),
+        store=StateStore.json_file(folder / "state.json"),
+        knowledge=load_knowledge(),
+        limits=Limits.from_env(environ),
+    )
+    try:
+        yield assistant
+    finally:
+        estate.save(estate_file)

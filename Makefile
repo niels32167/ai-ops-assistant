@@ -1,4 +1,4 @@
-.PHONY: setup ingest test lint typecheck
+.PHONY: setup ingest demo test lint typecheck
 
 setup:
 	uv sync
@@ -7,6 +7,10 @@ setup:
 
 ingest:
 	uv run python -m opsassistant.knowledge ingest
+
+demo:
+	rm -rf .data/runtime
+	MODE=act LLM_PROVIDER=mock HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli demo
 
 test:
 	uv run pytest

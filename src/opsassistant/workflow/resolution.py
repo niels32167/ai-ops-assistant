@@ -124,5 +124,11 @@ def resolve(
     sleep: Callable[[float], None],
 ) -> LLMResult[ResolveOutput]:
     return complete_structured(
-        llm, PROMPT.ref, render_messages(state), ResolveOutput, tools, sleep=sleep
+        llm,
+        PROMPT.ref,
+        render_messages(state),
+        ResolveOutput,
+        tools,
+        sleep=sleep,
+        ticket_id=state.ticket.id,
     )
