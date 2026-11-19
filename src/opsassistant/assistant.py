@@ -8,6 +8,7 @@ from typing import Any
 from opsassistant.audit.log import AuditLog
 from opsassistant.clock import Clock
 from opsassistant.config import Limits
+from opsassistant.knowledge.retriever import KnowledgeBase
 from opsassistant.llm.interface import LLMAdapter
 from opsassistant.models import (
     ApprovalRequest,
@@ -37,6 +38,7 @@ class Assistant:
         audit_log: AuditLog,
         clock: Clock,
         store: StateStore,
+        knowledge: KnowledgeBase,
         limits: Limits | None = None,
         tools: ToolRegistry | None = None,
     ) -> None:
@@ -55,6 +57,7 @@ class Assistant:
                 tools=tools or default_registry(),
                 store=store,
                 limits=limits or Limits(),
+                knowledge=knowledge,
             )
         )
 

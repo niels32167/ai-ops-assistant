@@ -16,6 +16,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: actions/cache@v4
+        with:
+          path: .data/models
+          key: embedding-model-paraphrase-multilingual-MiniLM-L12-v2
       - run: make setup
       - run: make lint
       - run: make test

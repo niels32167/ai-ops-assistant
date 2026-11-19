@@ -21,6 +21,7 @@ from opsassistant.audit.trace import SYSTEM, Trace
 from opsassistant.clock import Clock
 from opsassistant.config import Limits
 from opsassistant.guardrails import guard
+from opsassistant.knowledge.retriever import KnowledgeBase
 from opsassistant.llm.interface import LLMAdapter, LLMCallError
 from opsassistant.models import (
     ApprovalRequest,
@@ -61,6 +62,7 @@ class Collaborators:
     tools: ToolRegistry
     store: StateStore
     limits: Limits
+    knowledge: KnowledgeBase
 
 
 class Orchestrator:
@@ -99,7 +101,20 @@ class Orchestrator:
             note = notes.ticket_gate_escalation_note(run.triage, gate_decision)
             return self._finish(run, TicketOutcomeKind.escalation, note, gate_decision.queue)
 
-        return self._resolution_loop(run, ResolutionState(ticket=ticket, triage=run.triage))
+        query = f"{ticket.subject}\n{ticket.body}"
+        hits = deps.knowledge.search(query, k=3)
+        run.trace.record(
+            AuditStep.retrieval,
+            {"results": [{"chunk_id": hit.chunk.chunk_id, "score": hit.score} for hit in hits]},
+        )
+        if not hits:
+            return self._escalate(
+                run, "No runbook found for this ticket; the assistant never guesses."
+            )
+        state = ResolutionState(
+            ticket=ticket, triage=run.triage, chunks=tuple(hit.chunk for hit in hits)
+        )
+        return self._resolution_loop(run, state)
 
     # Answering an approval request. The caller has checked who may answer.
 
@@ -200,7 +215,12 @@ class Orchestrator:
 
     def _new_run(self, trace: Trace, ticket: Ticket) -> TicketRun:
         deps = self._deps
-        context = ToolContext(estate=deps.estate, clock=deps.clock, current_ticket_id=ticket.id)
+        context = ToolContext(
+            estate=deps.estate,
+            clock=deps.clock,
+            knowledge=deps.knowledge,
+            current_ticket_id=ticket.id,
+        )
         return TicketRun(trace=trace, ticket=ticket, context=context)
 
     def _resolution_loop(self, run: TicketRun, state: ResolutionState) -> TicketOutcome:

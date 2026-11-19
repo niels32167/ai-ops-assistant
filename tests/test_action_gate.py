@@ -191,7 +191,7 @@ def test_dry_run_is_audited_and_carried_on_the_approval_request() -> None:
     assert request["status"] == "pending"
     assert request["action"]["tool"] == "add_user_to_group"
     assert request["action"]["reason"]
-    assert request["action"]["source_chunk_ids"] == ["RB-002#Checks"]
+    assert request["action"]["source_chunk_ids"] == ["RB-002#checks"]
     assert request["risk"] == "high"
     assert request["triage_confidence"] == 0.92
     assert request["rule_id"] == "high_risk"

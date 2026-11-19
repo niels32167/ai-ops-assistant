@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from opsassistant.clock import Clock
 from opsassistant.guardrails.pii import redact
+from opsassistant.knowledge.retriever import KnowledgeBase
 from opsassistant.llm.interface import ToolSpec
 from opsassistant.models import (
     ActionTarget,
@@ -38,6 +39,7 @@ class ToolError(Exception):
 class ToolContext:
     estate: SimulatedEstate
     clock: Clock
+    knowledge: KnowledgeBase
     current_ticket_id: str
 
 
@@ -114,6 +116,43 @@ def _unreachable(host: str, ctx: ToolContext) -> ToolResult | None:
 
 def _host_target(host: str, ctx: ToolContext) -> ActionTarget:
     return ActionTarget(env=ctx.estate.state.hosts[host].env, hosts=[host])
+
+
+# search_runbooks
+
+
+class SearchRunbooksArgs(ToolArgs):
+    query: str
+    systems: list[str] | None = None
+    tags: list[str] | None = None
+
+
+def _search_runbooks(args: SearchRunbooksArgs, ctx: ToolContext) -> ToolResult:
+    hits = ctx.knowledge.search(args.query, k=3, systems=args.systems, tags=args.tags)
+    return ToolResult(
+        ok=True,
+        output={
+            "results": [
+                {
+                    "chunk_id": hit.chunk.chunk_id,
+                    "title": hit.chunk.title,
+                    "section": hit.chunk.section,
+                    "score": hit.score,
+                    "text": hit.chunk.text,
+                }
+                for hit in hits
+            ]
+        },
+    )
+
+
+SEARCH_RUNBOOKS = Tool(
+    name="search_runbooks",
+    description="Search the runbooks; optional filters on systems and tags.",
+    risk=RiskLevel.read,
+    args_model=SearchRunbooksArgs,
+    execute=_search_runbooks,
+)
 
 
 # get_ticket
@@ -463,6 +502,7 @@ class ToolRegistry:
 def default_registry() -> ToolRegistry:
     return ToolRegistry(
         [
+            SEARCH_RUNBOOKS,
             GET_TICKET,
             GET_SERVICE_STATUS,
             CHECK_DISK_USAGE,

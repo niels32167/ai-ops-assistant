@@ -40,6 +40,7 @@ def test_audit_trail_records_every_step_under_one_trace_id() -> None:
         AuditStep.intake,
         AuditStep.triage,
         AuditStep.ticket_gate,
+        AuditStep.retrieval,
         AuditStep.proposal,
         AuditStep.dry_run,
         AuditStep.action_gate,

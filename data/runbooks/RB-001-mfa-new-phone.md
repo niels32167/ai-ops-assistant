@@ -35,4 +35,4 @@ The user confirms a successful sign-in, and the sign-in log shows a new MFA regi
 - Identity cannot be verified → team lead
 
 ## Notes
-Classic social-engineering target. The approver must never be the requester. Related: account lockout runbook *(planned)*.
+Classic social-engineering target. The approver must never be the requester. Related: account lockout (RB-003).

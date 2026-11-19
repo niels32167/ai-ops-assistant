@@ -22,6 +22,7 @@ from opsassistant.llm.interface import (
 )
 from opsassistant.models import (
     ProposedAction,
+    RunbookChunk,
     StrictModel,
     Ticket,
     TriageResult,
@@ -82,10 +83,19 @@ class Turn(StrictModel):
 class ResolutionState(StrictModel):
     ticket: Ticket = Field(description="The redacted ticket.")
     triage: TriageResult
+    chunks: tuple[RunbookChunk, ...] = ()
+    """The runbook sections retrieved for this ticket."""
     turns: tuple[Turn, ...] = ()
 
     def with_turn(self, turn: Turn) -> ResolutionState:
         return self.model_copy(update={"turns": (*self.turns, turn)})
+
+
+def render_chunks(chunks: tuple[RunbookChunk, ...]) -> str:
+    return "\n\n".join(
+        f"[{chunk.chunk_id}] {chunk.title} / {chunk.section}\n{escape_untrusted(chunk.text)}"
+        for chunk in chunks
+    )
 
 
 def render_messages(state: ResolutionState) -> tuple[Message, ...]:
@@ -95,7 +105,8 @@ def render_messages(state: ResolutionState) -> tuple[Message, ...]:
             role="user",
             content=(
                 f"{render_ticket(state.ticket)}\n"
-                f"<triage>\n{state.triage.model_dump_json()}\n</triage>"
+                f"<triage>\n{state.triage.model_dump_json()}\n</triage>\n"
+                f"<runbooks>\n{render_chunks(state.chunks)}\n</runbooks>"
             ),
         ),
     ]

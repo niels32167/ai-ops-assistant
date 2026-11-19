@@ -7,7 +7,8 @@ and a controllable clock.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from typing import Any
 
 import yaml
@@ -16,8 +17,9 @@ from opsassistant.assistant import Assistant
 from opsassistant.audit.log import AuditLog, InMemoryAuditLog
 from opsassistant.clock import ManualClock
 from opsassistant.config import Limits
+from opsassistant.knowledge.retriever import KnowledgeBase, ScoredChunk, matches_filters
 from opsassistant.llm.mock import MockLLM
-from opsassistant.models import AuditEvent, AuditStep, Channel, Ticket
+from opsassistant.models import AuditEvent, AuditStep, Channel, RunbookChunk, Ticket
 from opsassistant.policy.config import PolicyConfig
 from opsassistant.state.store import StateStore
 from opsassistant.tools.simulated_env import SimulatedEstate
@@ -104,7 +106,7 @@ def hand_back_output(**overrides: Any) -> dict[str, Any]:
     output: dict[str, Any] = {
         "kind": "hand_back",
         "note": "Disk usage on app-test-01 needs a look; RB-002 applies.",
-        "cited_chunk_ids": ["RB-002#Checks"],
+        "cited_chunk_ids": ["RB-002#checks"],
     }
     output.update(overrides)
     return output
@@ -116,10 +118,52 @@ def action_output(tool: str, args: dict[str, Any], **overrides: Any) -> dict[str
         "tool": tool,
         "args": args,
         "reason": f"Runbook step calls for {tool}.",
-        "source_chunk_ids": ["RB-002#Checks"],
+        "source_chunk_ids": ["RB-002#checks"],
     }
     output.update(overrides)
     return output
+
+
+def runbook_chunk(runbook_id: str, section: str, text: str, **overrides: Any) -> RunbookChunk:
+    fields: dict[str, Any] = {
+        "chunk_id": f"{runbook_id}#{section}",
+        "runbook_id": runbook_id,
+        "title": f"Runbook {runbook_id}",
+        "section": section.capitalize(),
+        "text": text,
+        "owner": "operations",
+        "last_reviewed": date(2026, 1, 10),
+    }
+    fields.update(overrides)
+    return RunbookChunk(**fields)
+
+
+class StaticKnowledge:
+    """A knowledge base that finds the same chunks for every query.
+
+    Retrieval quality is tested separately; scenario tests only need a known result.
+    """
+
+    def __init__(self, chunks: list[RunbookChunk]) -> None:
+        self._chunks = chunks
+
+    def search(
+        self,
+        query: str,
+        k: int = 3,
+        systems: Sequence[str] | None = None,
+        tags: Sequence[str] | None = None,
+    ) -> list[ScoredChunk]:
+        return [
+            ScoredChunk(chunk=chunk, score=1.0, similarity=1.0, keyword=1.0)
+            for chunk in self._chunks
+            if matches_filters(chunk, systems, tags)
+        ][:k]
+
+
+DEFAULT_KNOWLEDGE = StaticKnowledge(
+    [runbook_chunk("RB-002", "checks", "Check current usage per volume (check_disk_usage).")]
+)
 
 
 class Harness:
@@ -131,7 +175,9 @@ class Harness:
         store: StateStore | None = None,
         llm: MockLLM | None = None,
         limits: Limits | None = None,
+        knowledge: KnowledgeBase = DEFAULT_KNOWLEDGE,
     ) -> None:
+        self.knowledge = knowledge
         self.llm = llm or MockLLM()
         self.limits = limits or Limits()
         self.estate = SimulatedEstate.seeded()
@@ -151,6 +197,7 @@ class Harness:
             clock=self.clock,
             store=self.store,
             limits=self.limits,
+            knowledge=self.knowledge,
         )
 
     # What the scenario tests observe
