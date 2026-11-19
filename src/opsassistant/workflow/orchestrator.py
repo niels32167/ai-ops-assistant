@@ -10,6 +10,7 @@ from typing import Any
 
 from opsassistant.audit.log import AuditLog
 from opsassistant.clock import Clock
+from opsassistant.guardrails import guard
 from opsassistant.llm.interface import LLMAdapter, LLMResult
 from opsassistant.models import (
     ActionGateOutcome,
@@ -18,7 +19,6 @@ from opsassistant.models import (
     AuditStep,
     Mode,
     ProposedAction,
-    RiskFlag,
     Ticket,
     TicketGateDecision,
     TicketGateOutcome,
@@ -125,14 +125,22 @@ class Orchestrator:
         deps = self._deps
         trace = Trace(deps.audit_log, deps.clock, deps.policy.mode, ticket.id)
         deps.estate.add_ticket(ticket)
-        trace.record(AuditStep.intake, {"ticket": ticket.model_dump(mode="json")})
+        guarded = guard(ticket)
+        trace.record(
+            AuditStep.intake,
+            {
+                "ticket": guarded.ticket.model_dump(mode="json"),
+                "flags": sorted(flag.value for flag in guarded.flags),
+            },
+        )
+        # From here on only the redacted ticket is used.
+        ticket = guarded.ticket
 
         triaged = triage(deps.llm, ticket)
         trace.record_llm(AuditStep.triage, triaged)
         triage_result = triaged.value
 
-        flags: set[RiskFlag] = set()
-        gate_decision = ticket_gate.decide(triage_result, flags, deps.policy.ticket_gate)
+        gate_decision = ticket_gate.decide(triage_result, guarded.flags, deps.policy.ticket_gate)
         trace.record(AuditStep.ticket_gate, gate_decision.model_dump(mode="json"))
         if gate_decision.outcome is TicketGateOutcome.escalation:
             note = compose_escalation_note(triage_result, gate_decision)
