@@ -272,7 +272,13 @@ def _triage(trail: list[AuditEvent]) -> TriageResult | None:
 
 
 def _errors(trail: list[AuditEvent]) -> list[str]:
-    return [str(event.payload["error"]) for event in trail if event.step is AuditStep.error]
+    errors = []
+    for event in trail:
+        if event.step is AuditStep.error:
+            detail = event.payload.get("detail")
+            error = str(event.payload["error"])
+            errors.append(error if detail is None else f"{error} Detail: {detail}")
+    return errors
 
 
 def _usage(trail: list[AuditEvent]) -> Usage:

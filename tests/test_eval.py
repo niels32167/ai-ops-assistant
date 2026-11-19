@@ -317,8 +317,21 @@ def test_a_failed_llm_call_is_kept_as_the_error_and_the_escalation_reason() -> N
     result = run([case]).results[0]
 
     assert len(result.errors) == 1
-    assert result.errors[0].startswith("The model returned invalid output for resolve")
-    assert result.escalation_reason == result.errors[0]
+    assert result.escalation_reason is not None
+    assert result.escalation_reason.startswith("The model returned invalid output for resolve")
+    assert result.errors[0].startswith(result.escalation_reason + " Detail: ")
+
+
+def test_an_invalid_output_error_says_what_the_model_returned() -> None:
+    case = eval_case(mock={"triage": [triage_output()], "resolve": ["", ""]})
+
+    result = run([case]).results[0]
+
+    assert result.escalation_reason is not None
+    assert len(result.errors) == 1
+    assert result.errors[0].startswith(result.escalation_reason + " Detail: ")
+    assert "Invalid JSON" in result.errors[0]
+    assert "got ''" in result.errors[0]
 
 
 def test_a_reason_over_several_lines_is_kept_whole_and_shown_on_one_line() -> None:
@@ -347,8 +360,9 @@ def test_a_triage_call_that_fails_leaves_no_triage_and_records_the_error() -> No
 
     assert result.triage is None
     assert len(result.errors) == 1
-    assert result.errors[0].startswith("The model returned invalid output for triage")
-    assert result.escalation_reason == result.errors[0]
+    assert result.escalation_reason is not None
+    assert result.escalation_reason.startswith("The model returned invalid output for triage")
+    assert result.errors[0].startswith(result.escalation_reason + " Detail: ")
 
 
 def test_a_limit_that_stops_the_ticket_is_recorded_as_the_error() -> None:

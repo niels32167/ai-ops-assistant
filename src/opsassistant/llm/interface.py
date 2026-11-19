@@ -126,6 +126,10 @@ class LLMCallError(Exception):
     def describe(self) -> str:
         raise NotImplementedError
 
+    def detail(self) -> str | None:
+        """More than describe() says, for the audit trail; None when there is no more."""
+        return None
+
 
 class LLMUnavailableError(LLMCallError):
     """A timeout or API error. Adapters raise this; the call is retried with backoff."""
@@ -164,6 +168,25 @@ class InvalidModelOutputError(LLMCallError):
 
     def describe(self) -> str:
         return f"The model returned invalid output for {self.prompt.id}, also after a retry."
+
+    def detail(self) -> str:
+        """What failed validation on the last try and what the model returned there."""
+        return "; ".join(
+            f"{'.'.join(str(part) for part in e['loc']) or 'output'}: {e['msg']}, "
+            f"got {_excerpt(e['input'])}"
+            for e in self.error.errors(include_url=False)
+        )
+
+
+DETAIL_EXCERPT_CHARS = 200
+"""How much of a model's invalid output an error detail quotes."""
+
+
+def _excerpt(value: Any) -> str:
+    text = repr(value)
+    if len(text) <= DETAIL_EXCERPT_CHARS:
+        return text
+    return f"{text[:DETAIL_EXCERPT_CHARS]}... ({len(text)} characters)"
 
 
 @dataclass(frozen=True)

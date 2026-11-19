@@ -305,11 +305,14 @@ class Orchestrator:
 
     def _llm_failed(self, run: TicketRun, error: LLMCallError) -> TicketOutcome:
         run.budget = run.budget.plus(error.usage)
-        return self._stop(run, error.describe())
+        return self._stop(run, error.describe(), error.detail())
 
-    def _stop(self, run: TicketRun, reason: str) -> TicketOutcome:
-        """An error or a limit stops the ticket: escalate it with what was done so far."""
-        run.trace.record(AuditStep.error, {"error": reason})
+    def _stop(self, run: TicketRun, reason: str, detail: str | None = None) -> TicketOutcome:
+        """An error or a limit stops the ticket: escalate it with what was done so far.
+
+        The detail goes to the audit trail only, not to the analyst's note."""
+        payload = {"error": reason} if detail is None else {"error": reason, "detail": detail}
+        run.trace.record(AuditStep.error, payload)
         return self._escalate(run, reason)
 
     def _escalate(self, run: TicketRun, reason: str) -> TicketOutcome:
