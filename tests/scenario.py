@@ -34,6 +34,9 @@ ticket_gate:
   default_queue: service-desk
 action_gate:
   default: approval_request
+  deny_targets:
+    groups: [admins]
+    hosts: ["db-prod-*"]
   rules:
     - id: public_reply
       when: {tool: post_ticket_comment, args: {visibility: public}}
@@ -44,6 +47,12 @@ action_gate:
     - id: low_risk
       when: {risk: low}
       then: allowed
+    - id: medium_risk_nonprod
+      when: {risk: medium, env_not: prod}
+      then: allowed
+    - id: high_risk
+      when: {risk: high}
+      then: approval_request
 """
 
 

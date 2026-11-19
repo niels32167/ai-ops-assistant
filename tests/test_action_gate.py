@@ -1,0 +1,189 @@
+"""Issue 05: write tools with dry-run, and the full action gate.
+
+One test per rule in docs/reference/policy-spec.md, named after its rule ID.
+All tests run in act mode, so the rules apply as written.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from scenario import Harness, action_output, hand_back_output, make_ticket, triage_output
+
+from opsassistant.models import AuditEvent, AuditStep, TicketOutcomeKind
+
+
+def run_one_action(
+    tool: str, args: dict[str, Any], confidence: float = 0.92, then_hand_back: bool = True
+) -> Harness:
+    h = Harness()
+    h.llm.script("triage", triage_output(confidence=confidence))
+    outputs = [action_output(tool, args)]
+    if then_hand_back:
+        outputs.append(hand_back_output())
+    h.llm.script("resolve", *outputs)
+    h.assistant.process(make_ticket(id="T-2001", requester="u-1003"))
+    return h
+
+
+def first_gate(h: Harness) -> dict[str, Any]:
+    event = next(e for e in h.assistant.audit_trail("T-2001") if e.step is AuditStep.action_gate)
+    decision: dict[str, Any] = event.payload["decision"]
+    return decision
+
+
+def events(h: Harness, step: AuditStep) -> list[AuditEvent]:
+    return [e for e in h.assistant.audit_trail("T-2001") if e.step is step]
+
+
+def resolve_input(h: Harness, turn: int) -> str:
+    requests = [r for r in h.llm.requests if r.prompt.name == "resolve"]
+    return "\n".join(m.content for m in requests[turn].messages)
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        pytest.param("add_user_to_group", {"user_id": "u-1003", "group": "admins"}, id="group"),
+        pytest.param(
+            "restart_service", {"host": "db-prod-01", "service": "backup-agent"}, id="host"
+        ),
+    ],
+)
+def test_forbidden_target(tool: str, args: dict[str, Any]) -> None:
+    h = run_one_action(tool, args)
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("denial", "forbidden_target")
+    assert "forbidden_target" in resolve_input(h, 1)
+    assert "u-1003" not in h.estate.state.groups["admins"]
+    assert h.estate.state.hosts["db-prod-01"].services["backup-agent"] == "running"
+    assert not [e for e in events(h, AuditStep.tool) if e.payload["tool"] == tool]
+
+
+def test_public_reply() -> None:
+    h = run_one_action(
+        "post_ticket_comment",
+        {"ticket_id": "T-2001", "text": "We are on it.", "visibility": "public"},
+        then_hand_back=False,
+    )
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("approval_request", "public_reply")
+    assert h.assistant.comments("T-2001") == ()
+
+
+def test_read_tools() -> None:
+    h = run_one_action("check_disk_usage", {"host": "app-prod-01"})
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("allowed", "read_tools")
+
+
+def test_low_risk() -> None:
+    h = run_one_action(
+        "post_ticket_comment",
+        {"ticket_id": "T-2001", "text": "Checked the disk.", "visibility": "internal"},
+    )
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("allowed", "low_risk")
+    assert h.assistant.comments("T-2001")[0].text == "Checked the disk."
+
+
+def test_medium_risk_nonprod() -> None:
+    assert Harness().estate.state.hosts["app-test-01"].services["nginx"] == "stopped"
+
+    h = run_one_action("restart_service", {"host": "app-test-01", "service": "nginx"})
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("allowed", "medium_risk_nonprod")
+    assert h.estate.state.hosts["app-test-01"].services["nginx"] == "running"
+
+
+def test_high_risk() -> None:
+    h = run_one_action("reset_mfa", {"user_id": "u-1003"}, then_hand_back=False)
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("approval_request", "high_risk")
+    outcome = h.assistant.outcome("T-2001")
+    assert outcome is not None
+    assert outcome.outcome is TicketOutcomeKind.awaiting_approval
+    assert h.estate.state.users["u-1003"].mfa_registered is True
+
+
+def test_default() -> None:
+    """Medium risk on prod matches no rule, so the default applies."""
+    h = run_one_action(
+        "restart_service", {"host": "app-prod-01", "service": "nginx"}, then_hand_back=False
+    )
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("approval_request", "default")
+
+
+def test_clear_temp_files_on_a_test_host_frees_disk_space() -> None:
+    h = run_one_action("clear_temp_files", {"host": "app-test-01", "path": "/var/tmp"})
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("allowed", "medium_risk_nonprod")
+    host = h.estate.state.hosts["app-test-01"]
+    assert host.disk_used_percent < 93
+    assert host.temp_files["/var/tmp"].size_mb == 0
+
+
+def test_clear_temp_files_outside_the_allow_list_is_a_tool_error() -> None:
+    h = run_one_action("clear_temp_files", {"host": "app-test-01", "path": "/etc"})
+
+    assert "error" in resolve_input(h, 1).lower()
+    assert [e.payload["action"]["tool"] for e in events(h, AuditStep.action_gate)] == [
+        "post_ticket_comment"
+    ]
+
+
+def test_failed_dry_run_goes_back_to_the_model_and_never_reaches_the_gate() -> None:
+    h = run_one_action("add_user_to_group", {"user_id": "u-1001", "group": "vpn-users"})
+
+    assert "already a member" in resolve_input(h, 1)
+    assert [e.payload["action"]["tool"] for e in events(h, AuditStep.action_gate)] == [
+        "post_ticket_comment"
+    ]
+
+
+def test_dry_run_is_audited_and_carried_on_the_approval_request() -> None:
+    h = run_one_action(
+        "add_user_to_group", {"user_id": "u-1003", "group": "finance-share"}, then_hand_back=False
+    )
+
+    trail = h.assistant.audit_trail("T-2001")
+    steps = [e.step for e in trail]
+    assert steps.index(AuditStep.dry_run) < steps.index(AuditStep.action_gate)
+    dry_run = events(h, AuditStep.dry_run)[0].payload["dry_run"]
+    assert dry_run["members_to_add"] == ["u-1003"]
+
+    request = events(h, AuditStep.approval)[0].payload["request"]
+    assert request["dry_run"] == dry_run
+    assert request["status"] == "pending"
+    assert request["action"]["tool"] == "add_user_to_group"
+    assert request["action"]["reason"]
+    assert request["action"]["source_chunk_ids"] == ["RB-002#Checks"]
+    assert request["risk"] == "high"
+    assert request["triage_confidence"] == 0.92
+    assert request["rule_id"] == "high_risk"
+    assert request["requester"] == "u-1003"
+    assert request["ticket_summary"]
+    assert "u-1003" not in h.estate.state.groups["finance-share"]
+
+
+@pytest.mark.parametrize("confidence", [0.71, 0.99])
+def test_the_action_gate_never_reads_triage_confidence(confidence: float) -> None:
+    h = run_one_action(
+        "restart_service",
+        {"host": "app-prod-01", "service": "nginx"},
+        confidence=confidence,
+        then_hand_back=False,
+    )
+
+    decision = first_gate(h)
+    assert (decision["outcome"], decision["rule_id"]) == ("approval_request", "default")

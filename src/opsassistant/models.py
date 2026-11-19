@@ -120,6 +120,14 @@ class ProposedAction(StrictModel):
     source_chunk_ids: list[str] = Field(default_factory=list)
 
 
+class ActionTarget(StrictModel):
+    """What a proposed action touches, as the action gate sees it."""
+
+    env: str | None = None
+    hosts: list[str] = Field(default_factory=list)
+    groups: list[str] = Field(default_factory=list)
+
+
 class ActionGateOutcome(StrEnum):
     allowed = "allowed"
     approval_request = "approval_request"
@@ -142,10 +150,18 @@ class ApprovalStatus(StrEnum):
 
 
 class ApprovalRequest(StrictModel):
+    """One proposed action held for a human decision, with everything an approver needs."""
+
     id: str
     ticket_id: str
-    action: ProposedAction
+    requester: str = Field(description="The ticket's requester; may never approve it.")
+    ticket_summary: str = Field(description="Redacted.")
+    action: ProposedAction = Field(description="Includes the model's reason and cited chunks.")
     dry_run: dict[str, Any]
+    risk: RiskLevel
+    triage_confidence: float
+    rule_id: str = Field(description="The action-gate rule that fired.")
+    created_at: datetime
     status: ApprovalStatus
     approver: str | None = Field(default=None, description="human:<id>; never the requester.")
     reason: str | None = Field(default=None, description="Required for rejections.")

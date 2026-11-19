@@ -18,17 +18,31 @@ ServiceState = Literal["running", "stopped", "failed"]
 
 
 @dataclass
+class TempFiles:
+    count: int
+    size_mb: int
+
+
+@dataclass
 class Host:
     name: str
     env: Env
     services: dict[str, ServiceState]
-    disk_used_percent: int
+    disk_size_mb: int
+    disk_used_mb: int
+    temp_files: dict[str, TempFiles] = field(default_factory=dict)
+    """Temp folders the assistant may clear, keyed by path."""
+
+    @property
+    def disk_used_percent(self) -> int:
+        return round(100 * self.disk_used_mb / self.disk_size_mb)
 
 
 @dataclass
 class User:
     id: str
     display_name: str
+    mfa_registered: bool = True
 
 
 @dataclass(frozen=True)
@@ -59,10 +73,38 @@ class UnknownTicketError(KeyError):
 
 def _seed_state() -> EstateState:
     hosts = [
-        Host("app-test-01", "test", {"nginx": "running"}, disk_used_percent=93),
-        Host("app-prod-01", "prod", {"nginx": "running"}, disk_used_percent=61),
-        Host("db-prod-01", "prod", {"backup-agent": "running"}, disk_used_percent=72),
-        Host("fs-01", "prod", {"print-spooler": "failed"}, disk_used_percent=48),
+        Host(
+            "app-test-01",
+            "test",
+            {"nginx": "stopped"},
+            disk_size_mb=50_000,
+            disk_used_mb=46_500,
+            temp_files={"/tmp": TempFiles(310, 1_200), "/var/tmp": TempFiles(2_048, 6_000)},
+        ),
+        Host(
+            "app-prod-01",
+            "prod",
+            {"nginx": "running"},
+            disk_size_mb=100_000,
+            disk_used_mb=61_000,
+            temp_files={"/tmp": TempFiles(120, 800), "/var/tmp": TempFiles(40, 300)},
+        ),
+        Host(
+            "db-prod-01",
+            "prod",
+            {"backup-agent": "running"},
+            disk_size_mb=500_000,
+            disk_used_mb=360_000,
+            temp_files={"/tmp": TempFiles(15, 90)},
+        ),
+        Host(
+            "fs-01",
+            "prod",
+            {"print-spooler": "failed"},
+            disk_size_mb=200_000,
+            disk_used_mb=96_000,
+            temp_files={"/tmp": TempFiles(64, 450)},
+        ),
     ]
     users = [User(f"u-{1001 + i}", f"User {1001 + i}") for i in range(10)]
     groups = {

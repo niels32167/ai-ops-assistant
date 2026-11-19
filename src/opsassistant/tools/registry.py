@@ -17,7 +17,14 @@ from pydantic import ValidationError
 from opsassistant.clock import Clock
 from opsassistant.guardrails.pii import redact
 from opsassistant.llm.interface import ToolSpec
-from opsassistant.models import ProposedAction, RiskLevel, StrictModel, ToolResult, Visibility
+from opsassistant.models import (
+    ActionTarget,
+    ProposedAction,
+    RiskLevel,
+    StrictModel,
+    ToolResult,
+    Visibility,
+)
 from opsassistant.tools.simulated_env import SimulatedEstate
 
 ASSISTANT_AUTHOR = "assistant"
@@ -42,6 +49,10 @@ def _no_check(args: Any, ctx: ToolContext) -> None:
     return None
 
 
+def _no_target(args: Any, ctx: ToolContext) -> ActionTarget:
+    return ActionTarget()
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -51,6 +62,14 @@ class Tool:
     execute: Callable[[Any, ToolContext], ToolResult]
     check: Callable[[Any, ToolContext], None] = _no_check
     """Allow-list checks against the estate. Raises ToolError."""
+    target: Callable[[Any, ToolContext], ActionTarget] = _no_target
+    """The hosts, groups and environment the action touches."""
+    dry_run: Callable[[Any, ToolContext], dict[str, Any]] | None = None
+    """Write tools only: report what would change, without changing it. Raises ToolError."""
+
+    @property
+    def is_write(self) -> bool:
+        return self.risk is not RiskLevel.read
 
     def spec(self) -> ToolSpec:
         return ToolSpec(
@@ -74,6 +93,15 @@ def _check_current_ticket(ticket_id: str, ctx: ToolContext) -> None:
 def _check_host(host: str, ctx: ToolContext) -> None:
     if host not in ctx.estate.state.hosts:
         raise ToolError(f"host '{host}' is not a known host.")
+
+
+def _check_user(user_id: str, ctx: ToolContext) -> None:
+    if user_id not in ctx.estate.state.users:
+        raise ToolError(f"user '{user_id}' is not a known user.")
+
+
+def _host_target(host: str, ctx: ToolContext) -> ActionTarget:
+    return ActionTarget(env=ctx.estate.state.hosts[host].env, hosts=[host])
 
 
 # get_ticket
@@ -145,6 +173,7 @@ GET_SERVICE_STATUS = Tool(
     args_model=GetServiceStatusArgs,
     execute=_get_service_status,
     check=_check_service,
+    target=lambda args, ctx: _host_target(args.host, ctx),
 )
 
 
@@ -170,6 +199,7 @@ CHECK_DISK_USAGE = Tool(
     args_model=CheckDiskUsageArgs,
     execute=_check_disk_usage,
     check=lambda args, ctx: _check_host(args.host, ctx),
+    target=lambda args, ctx: _host_target(args.host, ctx),
 )
 
 
@@ -206,6 +236,176 @@ POST_TICKET_COMMENT = Tool(
     args_model=PostTicketCommentArgs,
     execute=_post_ticket_comment,
     check=lambda args, ctx: _check_current_ticket(args.ticket_id, ctx),
+    dry_run=lambda args, ctx: {
+        "ticket_id": args.ticket_id,
+        "visibility": args.visibility.value,
+        "preview": args.text[:300],
+    },
+)
+
+
+# clear_temp_files
+
+
+class ClearTempFilesArgs(ToolArgs):
+    host: str
+    path: str
+
+
+def _check_temp_path(args: ClearTempFilesArgs, ctx: ToolContext) -> None:
+    _check_host(args.host, ctx)
+    allowed = sorted(ctx.estate.state.hosts[args.host].temp_files)
+    if args.path not in allowed:
+        raise ToolError(f"path '{args.path}' is not allow-listed on {args.host}: {allowed}.")
+
+
+def _clear_temp_files_dry_run(args: ClearTempFilesArgs, ctx: ToolContext) -> dict[str, Any]:
+    host = ctx.estate.state.hosts[args.host]
+    temp = host.temp_files[args.path]
+    if temp.count == 0:
+        raise ToolError(f"nothing to remove in {args.path} on {args.host}.")
+    return {
+        "host": host.name,
+        "env": host.env,
+        "path": args.path,
+        "files_to_remove": temp.count,
+        "size_mb": temp.size_mb,
+    }
+
+
+def _clear_temp_files(args: ClearTempFilesArgs, ctx: ToolContext) -> ToolResult:
+    host = ctx.estate.state.hosts[args.host]
+    temp = host.temp_files[args.path]
+    freed = temp.size_mb
+    host.disk_used_mb -= freed
+    temp.count, temp.size_mb = 0, 0
+    return ToolResult(
+        ok=True,
+        output={
+            "host": host.name,
+            "path": args.path,
+            "freed_mb": freed,
+            "disk_used_percent": host.disk_used_percent,
+        },
+    )
+
+
+CLEAR_TEMP_FILES = Tool(
+    name="clear_temp_files",
+    description="Delete the files in an allow-listed temp folder on a host. Not reversible.",
+    risk=RiskLevel.medium,
+    args_model=ClearTempFilesArgs,
+    execute=_clear_temp_files,
+    check=_check_temp_path,
+    target=lambda args, ctx: _host_target(args.host, ctx),
+    dry_run=_clear_temp_files_dry_run,
+)
+
+
+# restart_service
+
+
+class RestartServiceArgs(ToolArgs):
+    host: str
+    service: str
+
+
+def _restart_service_dry_run(args: RestartServiceArgs, ctx: ToolContext) -> dict[str, Any]:
+    host = ctx.estate.state.hosts[args.host]
+    return {
+        "host": host.name,
+        "env": host.env,
+        "service": args.service,
+        "current_status": host.services[args.service],
+        "change": f"Would restart {args.service} on {host.name} (env: {host.env}).",
+    }
+
+
+def _restart_service(args: RestartServiceArgs, ctx: ToolContext) -> ToolResult:
+    host = ctx.estate.state.hosts[args.host]
+    host.services[args.service] = "running"
+    return ToolResult(
+        ok=True, output={"host": host.name, "service": args.service, "status": "running"}
+    )
+
+
+RESTART_SERVICE = Tool(
+    name="restart_service",
+    description="Restart a service on a host.",
+    risk=RiskLevel.medium,
+    args_model=RestartServiceArgs,
+    execute=_restart_service,
+    check=_check_service,
+    target=lambda args, ctx: _host_target(args.host, ctx),
+    dry_run=_restart_service_dry_run,
+)
+
+
+# add_user_to_group
+
+
+class AddUserToGroupArgs(ToolArgs):
+    user_id: str
+    group: str
+
+
+def _check_user_and_group(args: AddUserToGroupArgs, ctx: ToolContext) -> None:
+    _check_user(args.user_id, ctx)
+    if args.group not in ctx.estate.state.groups:
+        raise ToolError(f"group '{args.group}' is not a known group.")
+
+
+def _add_user_to_group_dry_run(args: AddUserToGroupArgs, ctx: ToolContext) -> dict[str, Any]:
+    members = ctx.estate.state.groups[args.group]
+    if args.user_id in members:
+        raise ToolError(f"{args.user_id} is already a member of {args.group}.")
+    return {
+        "group": args.group,
+        "members_before": len(members),
+        "members_to_add": [args.user_id],
+    }
+
+
+def _add_user_to_group(args: AddUserToGroupArgs, ctx: ToolContext) -> ToolResult:
+    ctx.estate.state.groups[args.group].add(args.user_id)
+    return ToolResult(ok=True, output={"group": args.group, "added": args.user_id})
+
+
+ADD_USER_TO_GROUP = Tool(
+    name="add_user_to_group",
+    description="Add a user to a group. Undo with a removal by an analyst.",
+    risk=RiskLevel.high,
+    args_model=AddUserToGroupArgs,
+    execute=_add_user_to_group,
+    check=_check_user_and_group,
+    target=lambda args, ctx: ActionTarget(groups=[args.group]),
+    dry_run=_add_user_to_group_dry_run,
+)
+
+
+# reset_mfa
+
+
+class ResetMfaArgs(ToolArgs):
+    user_id: str
+
+
+def _reset_mfa(args: ResetMfaArgs, ctx: ToolContext) -> ToolResult:
+    ctx.estate.state.users[args.user_id].mfa_registered = False
+    return ToolResult(ok=True, output={"user_id": args.user_id, "mfa_registered": False})
+
+
+RESET_MFA = Tool(
+    name="reset_mfa",
+    description="Reset a user's MFA registration so they can register a new device.",
+    risk=RiskLevel.high,
+    args_model=ResetMfaArgs,
+    execute=_reset_mfa,
+    check=lambda args, ctx: _check_user(args.user_id, ctx),
+    dry_run=lambda args, ctx: {
+        "user_id": args.user_id,
+        "change": f"Would reset MFA for user {args.user_id}. Not reversible.",
+    },
 )
 
 
@@ -230,4 +430,15 @@ class ToolRegistry:
 
 
 def default_registry() -> ToolRegistry:
-    return ToolRegistry([GET_TICKET, GET_SERVICE_STATUS, CHECK_DISK_USAGE, POST_TICKET_COMMENT])
+    return ToolRegistry(
+        [
+            GET_TICKET,
+            GET_SERVICE_STATUS,
+            CHECK_DISK_USAGE,
+            POST_TICKET_COMMENT,
+            CLEAR_TEMP_FILES,
+            RESTART_SERVICE,
+            ADD_USER_TO_GROUP,
+            RESET_MFA,
+        ]
+    )

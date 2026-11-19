@@ -26,6 +26,9 @@ class RuleCondition(StrictModel):
     tool: str | None = None
     risk: RiskLevel | None = None
     args: dict[str, Any] | None = None
+    env_not: str | None = Field(
+        default=None, description="Matches when the target's environment is known and differs."
+    )
 
 
 class ActionRule(StrictModel):
@@ -34,8 +37,16 @@ class ActionRule(StrictModel):
     then: ActionGateOutcome
 
 
+class DenyTargets(StrictModel):
+    """Glob patterns. A matching target is always denied, whatever the rules or approvers say."""
+
+    groups: list[str] = Field(default_factory=list)
+    hosts: list[str] = Field(default_factory=list)
+
+
 class ActionGateConfig(StrictModel):
     default: ActionGateOutcome
+    deny_targets: DenyTargets
     rules: list[ActionRule]
 
 

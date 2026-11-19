@@ -10,6 +10,7 @@ other action; there is no side channel to the ticket system.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,12 +22,15 @@ from opsassistant.llm.interface import LLMAdapter
 from opsassistant.models import (
     ActionGateOutcome,
     ActionRecord,
+    ApprovalRequest,
+    ApprovalStatus,
     AuditStep,
     ProposedAction,
     Ticket,
     TicketGateOutcome,
     TicketOutcome,
     TicketOutcomeKind,
+    TriageResult,
 )
 from opsassistant.policy import action_gate, ticket_gate
 from opsassistant.policy.config import PolicyConfig
@@ -76,7 +80,12 @@ class TicketRun:
     trace: Trace
     ticket: Ticket
     context: ToolContext
+    triage: TriageResult | None = None
     actions: list[ActionRecord] = field(default_factory=list)
+
+    def summary(self) -> str:
+        body = self.ticket.body if len(self.ticket.body) <= 200 else self.ticket.body[:200] + "..."
+        return f"{self.ticket.subject}\n{body}"
 
 
 class Orchestrator:
@@ -105,6 +114,7 @@ class Orchestrator:
         triaged = triage(deps.llm, ticket)
         run.trace.record_llm(AuditStep.triage, triaged)
         triage_result = triaged.value
+        run.triage = triage_result
 
         gate_decision = ticket_gate.decide(triage_result, guarded.flags, deps.policy.ticket_gate)
         run.trace.record(AuditStep.ticket_gate, gate_decision.model_dump(mode="json"))
@@ -141,10 +151,21 @@ class Orchestrator:
             state = state.with_turn(Turn(proposal=decision, feedback=step.feedback))
 
     def _run_action(self, run: TicketRun, action: ProposedAction) -> ActionStep:
-        """Validate, gate, then execute, hold for approval, or deny one proposed action."""
+        """Validate, dry-run, gate, then execute, hold for approval, or deny one action.
+
+        Validation and dry-run failures go back to the model as tool errors and never
+        reach the action gate.
+        """
         deps = self._deps
+        dry_run: dict[str, Any] = {}
         try:
             tool, args = deps.tools.validate(action, run.context)
+            if tool.dry_run is not None:
+                dry_run = tool.dry_run(args, run.context)
+                run.trace.record(
+                    AuditStep.dry_run,
+                    {"tool": action.tool, "args": action.args, "dry_run": dry_run},
+                )
         except ToolError as error:
             run.trace.record(
                 AuditStep.tool,
@@ -152,12 +173,14 @@ class Orchestrator:
             )
             return ActionStep(feedback={"tool": action.tool, "error": str(error)})
 
-        decision = action_gate.decide(action, tool.risk, deps.policy.action_gate)
+        target = tool.target(args, run.context)
+        decision = action_gate.decide(action, tool.risk, target, deps.policy.action_gate)
         run.trace.record(
             AuditStep.action_gate,
             {
                 "action": action.model_dump(mode="json"),
                 "risk": tool.risk.value,
+                "target": target.model_dump(mode="json"),
                 "decision": decision.model_dump(mode="json"),
             },
         )
@@ -178,10 +201,20 @@ class Orchestrator:
         if decision.outcome is ActionGateOutcome.approval_request:
             record = ActionRecord(action=action, decision=decision)
             run.actions.append(record)
-            run.trace.record(
-                AuditStep.approval,
-                {"status": "pending", "action": action.model_dump(mode="json")},
+            request = ApprovalRequest(
+                id=f"AR-{uuid.uuid4().hex[:8]}",
+                ticket_id=run.ticket.id,
+                requester=run.ticket.requester,
+                ticket_summary=run.summary(),
+                action=action,
+                dry_run=dry_run,
+                risk=tool.risk,
+                triage_confidence=run.triage.confidence if run.triage else 0.0,
+                rule_id=decision.rule_id,
+                created_at=deps.clock.now(),
+                status=ApprovalStatus.pending,
             )
+            run.trace.record(AuditStep.approval, {"request": request.model_dump(mode="json")})
             return ActionStep(feedback={}, record=record, paused=True)
 
         result = tool.execute(args, run.context)
