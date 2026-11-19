@@ -22,6 +22,14 @@ START = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
 
 DEFAULT_POLICY_YAML = """
 mode: act
+ticket_gate:
+  security_queue: security-queue
+  never_automate_categories:
+    security: security-queue
+    hr: hr-queue
+    legal: legal-queue
+  min_triage_confidence: 0.7
+  default_queue: service-desk
 """
 
 

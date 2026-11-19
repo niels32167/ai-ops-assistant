@@ -18,7 +18,10 @@ from opsassistant.models import (
     AuditStep,
     Mode,
     ProposedAction,
+    RiskFlag,
     Ticket,
+    TicketGateDecision,
+    TicketGateOutcome,
     TicketOutcome,
     TicketOutcomeKind,
     TriageResult,
@@ -43,13 +46,23 @@ class Collaborators:
     tools: ToolRegistry
 
 
-def compose_internal_note(triage_result: TriageResult, hand_back: HandBack) -> str:
-    cited = ", ".join(hand_back.cited_chunk_ids) or "none"
+def _triage_line(triage_result: TriageResult) -> str:
     return (
         f"Triage: {triage_result.category.value}, {triage_result.priority.value}, "
-        f"triage confidence {triage_result.confidence:.2f}.\n"
-        f"{hand_back.note}\n"
-        f"Cited runbook sections: {cited}."
+        f"triage confidence {triage_result.confidence:.2f}."
+    )
+
+
+def compose_internal_note(triage_result: TriageResult, hand_back: HandBack) -> str:
+    cited = ", ".join(hand_back.cited_chunk_ids) or "none"
+    return f"{_triage_line(triage_result)}\n{hand_back.note}\nCited runbook sections: {cited}."
+
+
+def compose_escalation_note(triage_result: TriageResult, decision: TicketGateDecision) -> str:
+    return (
+        f"Escalated to {decision.queue} (ticket gate rule {decision.rule_id}).\n"
+        f"Reason: {decision.explanation}\n"
+        f"{_triage_line(triage_result)}"
     )
 
 
@@ -118,17 +131,34 @@ class Orchestrator:
         trace.record_llm(AuditStep.triage, triaged)
         triage_result = triaged.value
 
-        gate_decision = ticket_gate.decide(triage_result, deps.policy)
+        flags: set[RiskFlag] = set()
+        gate_decision = ticket_gate.decide(triage_result, flags, deps.policy.ticket_gate)
         trace.record(AuditStep.ticket_gate, gate_decision.model_dump(mode="json"))
+        if gate_decision.outcome is TicketGateOutcome.escalation:
+            note = compose_escalation_note(triage_result, gate_decision)
+            return self._finish(
+                trace, ticket, TicketOutcomeKind.escalation, note, queue=gate_decision.queue
+            )
 
         resolved = resolve(deps.llm, ticket, triage_result)
         trace.record_llm(AuditStep.proposal, resolved)
         note = compose_internal_note(triage_result, resolved.value)
-        record = self._post_internal_note(trace, ticket, note)
+        return self._finish(trace, ticket, TicketOutcomeKind.hand_back, note)
 
+    def _finish(
+        self,
+        trace: Trace,
+        ticket: Ticket,
+        kind: TicketOutcomeKind,
+        note: str,
+        queue: str | None = None,
+    ) -> TicketOutcome:
+        """Post the internal note and record how the ticket ended."""
+        record = self._post_internal_note(trace, ticket, note)
         outcome = TicketOutcome(
             ticket_id=ticket.id,
-            outcome=TicketOutcomeKind.hand_back,
+            outcome=kind,
+            queue=queue,
             internal_note=note,
             actions=[record],
         )
@@ -143,7 +173,6 @@ class Orchestrator:
             args={"ticket_id": ticket.id, "text": note, "visibility": "internal"},
             reason="Hand-back: internal note for analysts.",
         )
-        trace.record(AuditStep.proposal, {"action": action.model_dump(mode="json")})
         tool = deps.tools.get(action.tool)
         args = tool.args_model.model_validate(action.args)
         decision = action_gate.decide(action, tool, deps.policy)

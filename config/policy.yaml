@@ -1,4 +1,13 @@
 # Policy for the AI Ops Assistant. See docs/reference/policy-spec.md.
-# The ticket gate, action gate and approval settings are added with their issues.
+# The action gate and approval settings are added with their issues.
 
 mode: suggest # shadow | suggest | act
+
+ticket_gate:
+  security_queue: security-queue # tickets flagged by the guardrails
+  never_automate_categories:
+    security: security-queue
+    hr: hr-queue
+    legal: legal-queue
+  min_triage_confidence: 0.7 # placeholder; set from calibration (Ch. 7)
+  default_queue: service-desk

@@ -58,6 +58,13 @@ class RiskLevel(StrEnum):
     high = "high"
 
 
+class RiskFlag(StrEnum):
+    """Raised by the guardrails at intake."""
+
+    injection = "injection"
+    secret = "secret"
+
+
 class Visibility(StrEnum):
     internal = "internal"
     public = "public"
