@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 import anthropic
@@ -24,23 +23,17 @@ from opsassistant.llm.interface import (
     LLMRequest,
     LLMUnavailableError,
     ModelRefusalError,
+    Price,
     ProviderRequestError,
     RawCompletion,
     Usage,
+    retryable_status,
 )
 from opsassistant.llm.tool_calls import action_output, json_text, tool_input_schema
 
 DEFAULT_MODEL = "claude-opus-5-5"
 MAX_TOKENS = 16_000
 DEFAULT_TIMEOUT_SECONDS = 60.0
-
-
-@dataclass(frozen=True)
-class Price:
-    """US dollars per million tokens."""
-
-    input: float
-    output: float
 
 
 PRICES = {
@@ -63,8 +56,6 @@ FALLBACK_MODELS = frozenset(
 )
 """Models that take server-side fallbacks: when a safety classifier declines a request,
 the API retries it on a fallback model instead of returning a refusal."""
-
-_RETRYABLE_STATUS = frozenset({408, 409, 429})
 
 
 class AnthropicAdapter:
@@ -145,17 +136,11 @@ class AnthropicAdapter:
             raise LLMUnavailableError(f"{type(error).__name__}: {error}") from error
         except anthropic.APIStatusError as error:
             status = error.status_code
-            if status in _RETRYABLE_STATUS or status >= 500:
+            if retryable_status(status):
                 raise LLMUnavailableError(f"HTTP {status}: {error.message}") from error
             raise ProviderRequestError(f"HTTP {status}: {error.message}") from error
 
     def _usage(self, response: BetaMessage) -> Usage:
         # With a fallback, another model may have answered; price what actually ran.
         price = PRICES.get(response.model, PRICES[self._model])
-        input_tokens = response.usage.input_tokens
-        output_tokens = response.usage.output_tokens
-        return Usage(
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cost_usd=(input_tokens * price.input + output_tokens * price.output) / 1_000_000,
-        )
+        return price.usage(response.usage.input_tokens, response.usage.output_tokens)

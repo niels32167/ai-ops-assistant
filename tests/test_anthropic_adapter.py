@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import ast
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import anthropic
 import httpx2
 import pytest
+from fake_api import FakeApi, no_sleep
 from scenario import make_ticket, triage_output
 
 from opsassistant.app import make_llm
@@ -46,37 +46,13 @@ def recorded(name: str) -> Any:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
-class FakeApi:
-    """Answers each request with the next scripted response and keeps what was sent."""
-
-    def __init__(self, *responses: tuple[int, str] | Exception) -> None:
-        self._responses = list(responses)
-        self.requests: list[httpx2.Request] = []
-
-    def handle(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        response = self._responses.pop(0)
-        if isinstance(response, Exception):
-            raise response
-        status, fixture = response
-        return httpx2.Response(status, json=recorded(fixture))
-
-    def body(self, index: int = -1) -> Any:
-        return json.loads(self.requests[index].content)
+def fake_api(*responses: tuple[int, str] | Exception) -> FakeApi:
+    return FakeApi(FIXTURES, *responses)
 
 
 def adapter(api: FakeApi, model: str = "claude-opus-5-5") -> AnthropicAdapter:
-    client = anthropic.Anthropic(
-        api_key="test-key",
-        http_client=httpx2.Client(transport=httpx2.MockTransport(api.handle)),
-        max_retries=0,
-    )
+    client = anthropic.Anthropic(api_key="test-key", http_client=api.http_client(), max_retries=0)
     return AnthropicAdapter(client, model=model)
-
-
-def no_sleep() -> tuple[list[float], Callable[[float], None]]:
-    slept: list[float] = []
-    return slept, slept.append
 
 
 def resolution_state() -> ResolutionState:
@@ -89,7 +65,7 @@ def resolution_state() -> ResolutionState:
 
 
 def test_a_structured_triage_result() -> None:
-    api = FakeApi((200, "triage.json"))
+    api = fake_api((200, "triage.json"))
     _, sleep = no_sleep()
 
     result = triage(adapter(api), make_ticket(), sleep)
@@ -111,7 +87,7 @@ def test_a_structured_triage_result() -> None:
 
 
 def test_a_tool_call_becomes_a_proposed_action() -> None:
-    api = FakeApi((200, "tool_use.json"))
+    api = fake_api((200, "tool_use.json"))
     _, sleep = no_sleep()
     specs = default_registry().specs()
 
@@ -135,7 +111,7 @@ def test_a_tool_call_becomes_a_proposed_action() -> None:
 
 
 def test_a_hand_back_comes_back_as_json_text() -> None:
-    api = FakeApi((200, "hand_back.json"))
+    api = fake_api((200, "hand_back.json"))
     _, sleep = no_sleep()
 
     result = resolve(adapter(api), resolution_state(), default_registry().specs(), sleep)
@@ -146,7 +122,7 @@ def test_a_hand_back_comes_back_as_json_text() -> None:
 
 
 def test_earlier_turns_are_sent_as_alternating_messages() -> None:
-    api = FakeApi((200, "triage_invalid.json"), (200, "triage.json"))
+    api = fake_api((200, "triage_invalid.json"), (200, "triage.json"))
     _, sleep = no_sleep()
 
     triage(adapter(api), make_ticket(), sleep)
@@ -160,7 +136,7 @@ def test_earlier_turns_are_sent_as_alternating_messages() -> None:
 
 
 def test_invalid_output_surfaces_as_a_validation_failure() -> None:
-    api = FakeApi((200, "triage_invalid.json"), (200, "triage_invalid.json"))
+    api = fake_api((200, "triage_invalid.json"), (200, "triage_invalid.json"))
     _, sleep = no_sleep()
 
     with pytest.raises(InvalidModelOutputError) as raised:
@@ -172,7 +148,7 @@ def test_invalid_output_surfaces_as_a_validation_failure() -> None:
 
 def test_a_timeout_is_retried_with_backoff_then_unavailable() -> None:
     timeout = httpx2.ReadTimeout("timed out")
-    api = FakeApi(timeout, timeout, timeout)
+    api = fake_api(timeout, timeout, timeout)
     slept, sleep = no_sleep()
 
     with pytest.raises(LLMUnavailableError):
@@ -184,7 +160,7 @@ def test_a_timeout_is_retried_with_backoff_then_unavailable() -> None:
 
 @pytest.mark.parametrize("status", [429, 500, 529])
 def test_overload_rate_limits_and_server_errors_are_retried(status: int) -> None:
-    api = FakeApi((status, "error_overloaded.json"), (200, "triage.json"))
+    api = fake_api((status, "error_overloaded.json"), (200, "triage.json"))
     _, sleep = no_sleep()
 
     result = triage(adapter(api), make_ticket(), sleep)
@@ -194,7 +170,7 @@ def test_overload_rate_limits_and_server_errors_are_retried(status: int) -> None
 
 
 def test_a_rejected_request_is_not_retried() -> None:
-    api = FakeApi((401, "error_authentication.json"))
+    api = fake_api((401, "error_authentication.json"))
     _, sleep = no_sleep()
 
     with pytest.raises(ProviderRequestError) as raised:
@@ -205,7 +181,7 @@ def test_a_rejected_request_is_not_retried() -> None:
 
 
 def test_a_refusal_is_not_retried_and_keeps_its_usage() -> None:
-    api = FakeApi((200, "refusal.json"))
+    api = fake_api((200, "refusal.json"))
     _, sleep = no_sleep()
 
     with pytest.raises(ModelRefusalError) as raised:
@@ -220,7 +196,7 @@ def test_a_refusal_is_not_retried_and_keeps_its_usage() -> None:
 
 
 def test_usage_and_cost_come_from_the_response() -> None:
-    api = FakeApi((200, "triage.json"))
+    api = fake_api((200, "triage.json"))
     _, sleep = no_sleep()
 
     result = triage(adapter(api), make_ticket(), sleep)
@@ -233,7 +209,7 @@ def test_usage_and_cost_come_from_the_response() -> None:
 
 
 def test_refusal_fallbacks_are_requested_where_the_model_supports_them() -> None:
-    api = FakeApi((200, "triage.json"), (200, "triage.json"))
+    api = fake_api((200, "triage.json"), (200, "triage.json"))
     _, sleep = no_sleep()
 
     triage(adapter(api, "claude-opus-5-5"), make_ticket(), sleep)
@@ -247,7 +223,7 @@ def test_refusal_fallbacks_are_requested_where_the_model_supports_them() -> None
 
 def test_a_model_without_a_known_price_is_refused() -> None:
     with pytest.raises(ValueError, match="price"):
-        adapter(FakeApi(), model="claude-unknown-1")
+        adapter(fake_api(), model="claude-unknown-1")
 
 
 def test_llm_provider_anthropic_selects_the_adapter_and_llm_model() -> None:

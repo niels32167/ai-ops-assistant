@@ -65,7 +65,16 @@ def make_llm(environ: Mapping[str, str], fixtures: Fixtures) -> LLMAdapter:
         from opsassistant.llm.anthropic_adapter import AnthropicAdapter
 
         return AnthropicAdapter.from_env(environ)
-    raise SystemExit(f"LLM_PROVIDER={provider} is not available yet; use mock or anthropic.")
+    if provider in ("openai", "azure_openai"):
+        from opsassistant.llm.openai_adapter import OpenAIAdapter
+
+        try:
+            return OpenAIAdapter.from_env(provider, environ)
+        except ValueError as error:
+            raise SystemExit(f"LLM_PROVIDER={provider}: {error}") from error
+    raise SystemExit(
+        f"LLM_PROVIDER={provider} is unknown; use mock, anthropic, openai or azure_openai."
+    )
 
 
 def load_knowledge(environ: Mapping[str, str] | None = None) -> Retriever:

@@ -1,0 +1,34 @@
+{
+  "id": "chatcmpl-tool",
+  "object": "chat.completion",
+  "created": 1763540000,
+  "model": "test-model",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "refusal": null,
+        "tool_calls": [
+          {
+            "id": "call_disk",
+            "type": "function",
+            "function": {
+              "name": "check_disk_usage",
+              "arguments": "{\"host\": \"app-test-01\", \"reason\": \"RB-002 starts by checking usage.\", \"source_chunk_ids\": [\"RB-002#checks\"]}"
+            }
+          }
+        ],
+        "annotations": []
+      },
+      "finish_reason": "tool_calls",
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 2400,
+    "completion_tokens": 140,
+    "total_tokens": 2540
+  }
+}

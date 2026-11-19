@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-triage",
+  "object": "chat.completion",
+  "created": 1763540000,
+  "model": "test-model",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"category\": \"infrastructure\", \"priority\": \"P3\", \"confidence\": 0.91, \"needs_human\": false, \"rationale\": \"Disk space alert on a test server.\", \"suggested_runbook_ids\": [\"RB-002\"]}",
+        "refusal": null,
+        "tool_calls": null,
+        "annotations": []
+      },
+      "finish_reason": "stop",
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 300,
+    "total_tokens": 1500
+  }
+}

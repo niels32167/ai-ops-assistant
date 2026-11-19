@@ -23,7 +23,7 @@ Stages 1–3 are the three **modes**, which cap the action gate ([policy spec](r
 - MVP: CLI only (`make demo`, `opsassistant approvals …`)
 - Later: `docker compose up` → HTTP API + worker + local index (`docker-compose.yml` *(planned, beyond the MVP)*)
 - Configuration via environment variables (`.env.example` *(planned)*); secrets never in the repo
-- Provider switch: `LLM_PROVIDER=mock|anthropic|azure_openai`
+- Provider switch: `LLM_PROVIDER=mock|anthropic|openai|azure_openai`
 
 ## Decisions & trade-offs
 | Decision | Options | Chosen | Why |

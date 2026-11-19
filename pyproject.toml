@@ -8,6 +8,7 @@ license = "MIT"
 dependencies = [
     "anthropic>=2.10.0",
     "fastembed>=0.9.1",
+    "openai>=3.55.1",
     "pydantic>=2.7",
     "pyyaml>=6.0",
 ]

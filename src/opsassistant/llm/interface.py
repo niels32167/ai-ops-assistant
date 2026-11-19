@@ -73,6 +73,27 @@ class Usage:
 
 
 @dataclass(frozen=True)
+class Price:
+    """A model's price in US dollars per million tokens."""
+
+    input: float
+    output: float
+
+    def usage(self, input_tokens: int, output_tokens: int) -> Usage:
+        return Usage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=(input_tokens * self.input + output_tokens * self.output) / 1_000_000,
+        )
+
+
+def retryable_status(status: int) -> bool:
+    """HTTP statuses that mean "try again later": timeouts, conflicts, rate limits and
+    server errors. Adapters raise LLMUnavailableError for these."""
+    return status in (408, 409, 429) or status >= 500
+
+
+@dataclass(frozen=True)
 class RawCompletion:
     """What an adapter returns: the provider's output, not yet validated."""
 

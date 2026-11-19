@@ -104,7 +104,7 @@ make demo         # run sample tickets through the pipeline (mock LLM, offline)
 make eval         # run the evaluation suite and print a scorecard
 ```
 
-To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthropic` or `azure_openai`) and your API key, then re-run `make demo`.
+To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthropic`, `openai` or `azure_openai`) and the settings `.env.example` lists for it, then re-run `make demo`.
 
 ---
 

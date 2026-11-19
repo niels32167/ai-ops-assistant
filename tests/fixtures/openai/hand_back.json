@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-back",
+  "object": "chat.completion",
+  "created": 1763540000,
+  "model": "test-model",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```json\n{\"kind\": \"hand_back\", \"note\": \"Usage on app-test-01 is 93%; RB-002 suggests clearing /var/tmp.\", \"cited_chunk_ids\": [\"RB-002#checks\"]}\n```",
+        "refusal": null,
+        "tool_calls": null,
+        "annotations": []
+      },
+      "finish_reason": "stop",
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 2600,
+    "completion_tokens": 80,
+    "total_tokens": 2680
+  }
+}
