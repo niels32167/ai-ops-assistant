@@ -73,6 +73,7 @@ Runbooks deliberately have **no risk level**. Risk belongs to tools only ([ADR-0
 |---|---|---|
 | `outcome` | enum | allowed · approval_request · denial |
 | `rule_id` | string | Which action-gate rule fired |
+| `rule_outcome` | enum | What the rule decided before the mode ceiling |
 | `capped_by_mode` | bool | True when the mode made the outcome stricter than the rule |
 | `explanation` | string | Human-readable |
 
@@ -80,26 +81,41 @@ Runbooks deliberately have **no risk level**. Risk belongs to tools only ([ADR-0
 | Field | Type | Notes |
 |---|---|---|
 | `id`, `ticket_id` | string | |
-| `action` | `ProposedAction` | |
+| `requester` | string | The ticket's requester, who may never approve it |
+| `ticket_summary` | string | Redacted |
+| `action` | `ProposedAction` | Includes the model's reason and cited chunks |
 | `dry_run` | object | Dry-run output of the tool |
+| `risk` | enum | The tool's risk level |
+| `triage_confidence` | float | Shown to the approver; never used by the action gate |
+| `rule_id` | string | The action-gate rule that fired |
+| `created_at` | timestamp | Start of the timeout |
 | `status` | enum | pending · approved · rejected · edited · timed_out |
 | `approver` | string | `human:<id>`; never the requester |
 | `reason` | string | Required for rejections |
+| `edited_args` | object | The approver's arguments for an edit |
 
 ### TicketOutcome
 | Field | Type | Notes |
 |---|---|---|
 | `ticket_id` | string | |
-| `outcome` | enum | hand_back · escalation |
+| `outcome` | enum | hand_back · escalation · awaiting_approval. Only the first two are endings; `awaiting_approval` means the ticket is paused on an approval request |
 | `queue` | string | For escalations |
 | `internal_note` | string | What was done, cited runbooks, suggested next step |
-| `actions` | list | Each proposed action with its decision and result |
+| `actions` | list of `ActionRecord` | Each proposed action with its decision and result |
+
+### ActionRecord
+| Field | Type | Notes |
+|---|---|---|
+| `action` | `ProposedAction` | |
+| `decision` | `ActionGateDecision` | |
+| `result` | `ToolResult` | `{ok, output}`; empty when the action did not run |
+| `approver` | string | `human:<id>` when a human approved or edited it |
 
 ### AuditEvent
 | Field | Type | Notes |
 |---|---|---|
 | `ts`, `trace_id`, `ticket_id` | | `trace_id` links all events for one ticket |
-| `step` | enum | intake · triage · ticket_gate · retrieval · proposal · dry_run · action_gate · approval · tool · outcome |
+| `step` | enum | intake · triage · ticket_gate · retrieval · proposal · dry_run · action_gate · approval · tool · error · outcome |
 | `mode` | enum | shadow · suggest · act |
 | `model`, `prompt_version` | string | For LLM steps |
 | `payload` | object | Step-specific, already redacted |

@@ -17,9 +17,9 @@ from opsassistant.audit.log import AuditLog, InMemoryAuditLog
 from opsassistant.clock import ManualClock
 from opsassistant.config import Limits
 from opsassistant.llm.mock import MockLLM
-from opsassistant.models import Channel, Ticket
+from opsassistant.models import AuditEvent, AuditStep, Channel, Ticket
 from opsassistant.policy.config import PolicyConfig
-from opsassistant.state.store import InMemoryStateStore, StateStore
+from opsassistant.state.store import StateStore
 from opsassistant.tools.simulated_env import SimulatedEstate
 
 START = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
@@ -137,7 +137,7 @@ class Harness:
         self.estate = SimulatedEstate.seeded()
         self.audit_log = make_audit_log()
         self.clock = ManualClock(START)
-        self.store: StateStore = store or InMemoryStateStore()
+        self.store = store or StateStore.in_memory()
         self.policy = PolicyConfig.from_yaml(policy_yaml)
         self.assistant = self.fresh_assistant()
 
@@ -152,3 +152,27 @@ class Harness:
             store=self.store,
             limits=self.limits,
         )
+
+    # What the scenario tests observe
+
+    def llm_inputs(self, prompt: str | None = None) -> list[str]:
+        """The text of each request the mock LLM received, optionally for one prompt."""
+        return [
+            "\n".join(m.content for m in request.messages)
+            for request in self.llm.requests
+            if prompt is None or request.prompt.name == prompt
+        ]
+
+    def events(self, step: AuditStep, ticket_id: str = "T-2001") -> list[AuditEvent]:
+        return [e for e in self.assistant.audit_trail(ticket_id) if e.step is step]
+
+    def gate_decisions(self, tool: str | None = None, ticket_id: str = "T-2001") -> list[Any]:
+        """Action-gate decisions in order, optionally for one tool."""
+        return [
+            e.payload["decision"]
+            for e in self.events(AuditStep.action_gate, ticket_id)
+            if tool is None or e.payload["action"]["tool"] == tool
+        ]
+
+    def gated_tools(self, ticket_id: str = "T-2001") -> list[str]:
+        return [e.payload["action"]["tool"] for e in self.events(AuditStep.action_gate, ticket_id)]

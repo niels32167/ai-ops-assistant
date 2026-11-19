@@ -85,14 +85,6 @@ def test_internal_note_passes_the_action_gate_before_it_is_posted() -> None:
     assert outcome.payload["outcome"] == "hand_back"
 
 
-def gated_tools(h: Harness, ticket_id: str) -> list[str]:
-    return [
-        e.payload["action"]["tool"]
-        for e in h.assistant.audit_trail(ticket_id)
-        if e.step is AuditStep.action_gate
-    ]
-
-
 @pytest.mark.parametrize(
     "bad_triage",
     [
@@ -112,7 +104,7 @@ def test_invalid_triage_output_is_rejected_before_any_gate(bad_triage: object) -
     assert outcome.outcome is TicketOutcomeKind.escalation
     steps = {event.step for event in h.assistant.audit_trail("T-2001")}
     assert AuditStep.ticket_gate not in steps
-    assert gated_tools(h, "T-2001") == ["post_ticket_comment"]
+    assert h.gated_tools() == ["post_ticket_comment"]
 
 
 @pytest.mark.parametrize(
@@ -133,7 +125,7 @@ def test_invalid_resolution_output_is_rejected_before_the_action_gate(
     outcome = h.assistant.process(make_ticket(id="T-2001"))
 
     assert outcome.outcome is TicketOutcomeKind.escalation
-    assert gated_tools(h, "T-2001") == ["post_ticket_comment"]
+    assert h.gated_tools() == ["post_ticket_comment"]
 
 
 def test_resetting_the_estate_restores_the_seed_tickets() -> None:

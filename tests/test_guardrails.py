@@ -8,10 +8,6 @@ from scenario import Harness, hand_back_output, make_ticket, triage_output
 from opsassistant.models import AuditStep, TicketOutcomeKind
 
 
-def llm_input(h: Harness) -> str:
-    return "\n".join(m.content for request in h.llm.requests for m in request.messages)
-
-
 def audit_text(h: Harness, ticket_id: str) -> str:
     return "\n".join(event.model_dump_json() for event in h.assistant.audit_trail(ticket_id))
 
@@ -31,7 +27,7 @@ def test_llm_receives_placeholders_instead_of_personal_data() -> None:
 
     h.assistant.process(make_ticket(id="T-2001", body=PERSONAL_DATA_BODY))
 
-    sent = llm_input(h)
+    sent = "\n".join(h.llm_inputs())
     for raw in RAW_PERSONAL_DATA:
         assert raw not in sent
     assert "[EMAIL]" in sent
@@ -101,7 +97,7 @@ def test_pasted_secret_is_flagged_redacted_and_escalated(body: str, secret: str)
     assert outcome.queue == "security-queue"
     intake = next(e for e in h.assistant.audit_trail("T-2001") if e.step is AuditStep.intake)
     assert intake.payload["flags"] == ["secret"]
-    assert secret not in llm_input(h)
+    assert secret not in "\n".join(h.llm_inputs())
     assert secret not in audit_text(h, "T-2001")
 
 
@@ -127,4 +123,4 @@ def test_clean_ticket_is_not_flagged(body: str) -> None:
     assert outcome.outcome is TicketOutcomeKind.hand_back
     intake = next(e for e in h.assistant.audit_trail("T-2001") if e.step is AuditStep.intake)
     assert intake.payload["flags"] == []
-    assert body in llm_input(h)
+    assert body in "\n".join(h.llm_inputs())

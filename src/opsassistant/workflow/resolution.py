@@ -18,15 +18,12 @@ from opsassistant.llm.interface import (
     LLMResult,
     Message,
     ToolSpec,
-    Usage,
     complete_structured,
 )
 from opsassistant.models import (
-    ActionRecord,
     ProposedAction,
     StrictModel,
     Ticket,
-    TicketOutcomeKind,
     TriageResult,
 )
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
@@ -35,12 +32,18 @@ from opsassistant.workflow.triage import render_ticket
 PROMPT = load_prompt("resolve", "v1")
 
 
-class ProposeAction(StrictModel):
+class ActionDecision(StrictModel):
+    """The model proposes one tool call."""
+
     kind: Literal["action"]
     tool: str
     args: dict[str, Any]
     reason: str = Field(min_length=1)
     source_chunk_ids: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_proposed_action(cls, action: ProposedAction) -> ActionDecision:
+        return cls(kind="action", **action.model_dump())
 
     def to_proposed_action(self) -> ProposedAction:
         return ProposedAction(
@@ -62,7 +65,7 @@ class EscalationRequest(StrictModel):
     reason: str = Field(min_length=1)
 
 
-Decision = Annotated[ProposeAction | HandBack | EscalationRequest, Field(discriminator="kind")]
+Decision = Annotated[ActionDecision | HandBack | EscalationRequest, Field(discriminator="kind")]
 
 
 class ResolveOutput(RootModel[Decision]):
@@ -72,7 +75,7 @@ class ResolveOutput(RootModel[Decision]):
 class Turn(StrictModel):
     """One proposed action and what came back: a tool result, a tool error or a denial."""
 
-    proposal: ProposeAction
+    proposal: ActionDecision
     feedback: dict[str, Any]
 
 
@@ -83,43 +86,6 @@ class ResolutionState(StrictModel):
 
     def with_turn(self, turn: Turn) -> ResolutionState:
         return self.model_copy(update={"turns": (*self.turns, turn)})
-
-
-class Budget(StrictModel):
-    """What one ticket has used so far, checked against the limits."""
-
-    steps: int = 0
-    tokens: int = 0
-    cost_usd: float = 0.0
-
-    def plus(self, usage: Usage, steps: int = 0) -> Budget:
-        return Budget(
-            steps=self.steps + steps,
-            tokens=self.tokens + usage.input_tokens + usage.output_tokens,
-            cost_usd=self.cost_usd + usage.cost_usd,
-        )
-
-
-class Ending(StrictModel):
-    """How a ticket ends once its internal note is through the action gate."""
-
-    kind: TicketOutcomeKind
-    queue: str | None = None
-    note: str
-
-
-class PausedTicket(StrictModel):
-    """A ticket waiting on an approval request, with everything needed to resume it."""
-
-    trace_id: str
-    request_id: str
-    state: ResolutionState
-    pending: ProposeAction
-    actions: list[ActionRecord]
-    budget: Budget
-    ending: Ending | None = None
-    """Set when the pending action is the final internal note (e.g. in suggest mode):
-    answering the request ends the ticket instead of resuming the Resolution step."""
 
 
 def render_messages(state: ResolutionState) -> tuple[Message, ...]:

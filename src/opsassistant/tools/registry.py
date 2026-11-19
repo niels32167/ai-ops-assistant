@@ -67,6 +67,12 @@ class Tool:
     dry_run: Callable[[Any, ToolContext], dict[str, Any]] | None = None
     """Write tools only: report what would change, without changing it. Raises ToolError."""
 
+    def __post_init__(self) -> None:
+        if self.is_write and self.dry_run is None:
+            raise ValueError(f"write tool {self.name} needs a dry-run")
+        if not self.is_write and self.dry_run is not None:
+            raise ValueError(f"read tool {self.name} must not have a dry-run")
+
     @property
     def is_write(self) -> bool:
         return self.risk is not RiskLevel.read

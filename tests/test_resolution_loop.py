@@ -7,20 +7,7 @@ from typing import Any
 import pytest
 from scenario import Harness, action_output, hand_back_output, make_ticket, triage_output
 
-from opsassistant.models import AuditEvent, AuditStep, TicketOutcomeKind
-
-
-def gate_events(h: Harness, ticket_id: str) -> list[AuditEvent]:
-    return [e for e in h.assistant.audit_trail(ticket_id) if e.step is AuditStep.action_gate]
-
-
-def resolve_inputs(h: Harness) -> list[str]:
-    """What the model saw on each Resolution step turn."""
-    return [
-        "\n".join(m.content for m in request.messages)
-        for request in h.llm.requests
-        if request.prompt.name == "resolve"
-    ]
+from opsassistant.models import AuditStep, TicketOutcomeKind
 
 
 def test_read_result_is_fed_back_and_reported_in_the_internal_note() -> None:
@@ -35,11 +22,12 @@ def test_read_result_is_fed_back_and_reported_in_the_internal_note() -> None:
     outcome = h.assistant.process(make_ticket(id="T-2001"))
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
-    assert "93" in resolve_inputs(h)[1]
+    assert "93" in h.llm_inputs("resolve")[1]
     assert "check_disk_usage" in outcome.internal_note
     assert "93" in outcome.internal_note
     decisions = [
-        (e.payload["action"]["tool"], e.payload["decision"]) for e in gate_events(h, "T-2001")
+        (e.payload["action"]["tool"], e.payload["decision"])
+        for e in h.events(AuditStep.action_gate)
     ]
     assert [(tool, d["outcome"], d["rule_id"]) for tool, d in decisions] == [
         ("check_disk_usage", "allowed", "read_tools"),
@@ -59,7 +47,7 @@ def test_actions_run_one_at_a_time_with_each_result_fed_back() -> None:
 
     h.assistant.process(make_ticket(id="T-2001"))
 
-    seen = resolve_inputs(h)
+    seen = h.llm_inputs("resolve")
     assert len(seen) == 3
     assert "failed" in seen[1]
     assert "48" not in seen[1]
@@ -77,9 +65,9 @@ def test_get_ticket_for_another_ticket_fails_validation_before_the_gate() -> Non
 
     h.assistant.process(make_ticket(id="T-2001"))
 
-    assert "T-1001" in resolve_inputs(h)[1]
-    assert "error" in resolve_inputs(h)[1].lower()
-    assert [e.payload["action"]["tool"] for e in gate_events(h, "T-2001")] == [
+    assert "T-1001" in h.llm_inputs("resolve")[1]
+    assert "error" in h.llm_inputs("resolve")[1].lower()
+    assert [e.payload["action"]["tool"] for e in h.events(AuditStep.action_gate)] == [
         "post_ticket_comment"
     ]
 
@@ -95,9 +83,9 @@ def test_get_ticket_for_the_current_ticket_returns_redacted_content() -> None:
 
     h.assistant.process(make_ticket(id="T-2001", body="Mail me at jane.doe@example.com"))
 
-    assert "[EMAIL]" in resolve_inputs(h)[1]
-    assert "jane.doe@example.com" not in resolve_inputs(h)[1]
-    assert gate_events(h, "T-2001")[0].payload["decision"]["rule_id"] == "read_tools"
+    assert "[EMAIL]" in h.llm_inputs("resolve")[1]
+    assert "jane.doe@example.com" not in h.llm_inputs("resolve")[1]
+    assert h.events(AuditStep.action_gate)[0].payload["decision"]["rule_id"] == "read_tools"
 
 
 @pytest.mark.parametrize(
@@ -122,8 +110,8 @@ def test_invalid_proposal_goes_back_to_the_model_as_a_tool_error(
     outcome = h.assistant.process(make_ticket(id="T-2001"))
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
-    assert "error" in resolve_inputs(h)[1].lower()
-    assert [e.payload["action"]["tool"] for e in gate_events(h, "T-2001")] == [
+    assert "error" in h.llm_inputs("resolve")[1].lower()
+    assert [e.payload["action"]["tool"] for e in h.events(AuditStep.action_gate)] == [
         "post_ticket_comment"
     ]
 
@@ -180,6 +168,6 @@ def test_public_reply_needs_an_approval_request_and_pauses_the_ticket() -> None:
 
     assert outcome.outcome is TicketOutcomeKind.awaiting_approval
     assert h.assistant.comments("T-2001") == ()
-    gate = gate_events(h, "T-2001")[0]
+    gate = h.events(AuditStep.action_gate)[0]
     assert gate.payload["decision"]["outcome"] == "approval_request"
     assert gate.payload["decision"]["rule_id"] == "public_reply"

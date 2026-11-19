@@ -9,17 +9,7 @@ from scenario import START, Harness, action_output, hand_back_output, make_ticke
 from opsassistant.config import Limits
 from opsassistant.llm.interface import LLMUnavailableError
 from opsassistant.llm.mock import MockLLM
-from opsassistant.models import AuditEvent, AuditStep, TicketOutcomeKind
-
-
-def trail_steps(h: Harness, step: AuditStep) -> list[AuditEvent]:
-    return [e for e in h.assistant.audit_trail("T-2001") if e.step is step]
-
-
-def requests_for(h: Harness, prompt: str) -> list[str]:
-    return [
-        "\n".join(m.content for m in r.messages) for r in h.llm.requests if r.prompt.name == prompt
-    ]
+from opsassistant.models import AuditStep, TicketOutcomeKind
 
 
 def assert_escalated(h: Harness, queue: str = "service-desk") -> str:
@@ -39,9 +29,9 @@ def test_invalid_output_twice_leads_to_an_escalation() -> None:
 
     note = assert_escalated(h)
     assert "invalid" in note.lower()
-    assert len(requests_for(h, "triage")) == 2
-    assert trail_steps(h, AuditStep.error)
-    assert not trail_steps(h, AuditStep.ticket_gate)
+    assert len(h.llm_inputs("triage")) == 2
+    assert h.events(AuditStep.error)
+    assert not h.events(AuditStep.ticket_gate)
 
 
 def test_invalid_then_valid_output_succeeds_and_the_retry_carries_the_error() -> None:
@@ -52,7 +42,7 @@ def test_invalid_then_valid_output_succeeds_and_the_retry_carries_the_error() ->
     outcome = h.assistant.process(make_ticket(id="T-2001"))
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
-    first, second = requests_for(h, "triage")
+    first, second = h.llm_inputs("triage")
     assert "printers" not in first
     assert "printers" in second
     assert "category" in second
@@ -66,7 +56,7 @@ def test_invalid_resolution_output_twice_escalates_before_any_gate() -> None:
     h.assistant.process(make_ticket(id="T-2001"))
 
     assert_escalated(h)
-    gated = [e.payload["action"]["tool"] for e in trail_steps(h, AuditStep.action_gate)]
+    gated = [e.payload["action"]["tool"] for e in h.events(AuditStep.action_gate)]
     assert gated == ["post_ticket_comment"]
 
 
@@ -78,8 +68,8 @@ def test_llm_timeouts_are_retried_with_backoff_then_escalated() -> None:
     h.assistant.process(make_ticket(id="T-2001"))
 
     assert_escalated(h)
-    assert len(requests_for(h, "triage")) == 3
-    errors = trail_steps(h, AuditStep.error)
+    assert len(h.llm_inputs("triage")) == 3
+    errors = h.events(AuditStep.error)
     assert errors
     assert "timed out" in errors[0].payload["error"]
     assert h.clock.now() > START
@@ -109,11 +99,11 @@ def test_a_failed_write_stops_and_escalates_without_a_retry() -> None:
     assert "failed to start" in note
     executed = [
         e
-        for e in trail_steps(h, AuditStep.tool)
+        for e in h.events(AuditStep.tool)
         if e.payload["executed"] and e.payload["tool"] == "restart_service"
     ]
     assert len(executed) == 1
-    assert len(requests_for(h, "resolve")) == 1
+    assert len(h.llm_inputs("resolve")) == 1
 
 
 def test_a_failed_read_goes_back_to_the_model() -> None:
@@ -127,7 +117,7 @@ def test_a_failed_read_goes_back_to_the_model() -> None:
     outcome = h.assistant.process(make_ticket(id="T-2001"))
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
-    assert "unreachable" in requests_for(h, "resolve")[1]
+    assert "unreachable" in h.llm_inputs("resolve")[1]
 
 
 def test_step_limit_escalates_with_what_was_done_so_far() -> None:
@@ -140,7 +130,7 @@ def test_step_limit_escalates_with_what_was_done_so_far() -> None:
     note = assert_escalated(h)
     assert "step limit" in note.lower()
     assert note.count("check_disk_usage") == 3
-    assert len(requests_for(h, "resolve")) == 3
+    assert len(h.llm_inputs("resolve")) == 3
 
 
 def test_token_limit_escalates() -> None:

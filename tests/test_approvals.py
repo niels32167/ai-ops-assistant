@@ -6,11 +6,19 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from scenario import Harness, action_output, hand_back_output, make_ticket, triage_output
+from scenario import (
+    Harness,
+    action_output,
+    hand_back_output,
+    make_ticket,
+    policy_with,
+    triage_output,
+)
 
 from opsassistant.assistant import ApprovalRefusedError
 from opsassistant.models import ApprovalRequest, ApprovalStatus, AuditStep, TicketOutcomeKind
-from opsassistant.state.store import JsonFileStateStore
+from opsassistant.policy.config import PolicyConfig
+from opsassistant.state.store import StateStore
 
 
 def pause_on(h: Harness, tool: str, args: dict[str, object]) -> ApprovalRequest:
@@ -21,14 +29,6 @@ def pause_on(h: Harness, tool: str, args: dict[str, object]) -> ApprovalRequest:
     assert outcome.outcome is TicketOutcomeKind.awaiting_approval
     [request] = h.assistant.pending_approvals()
     return request
-
-
-def resolve_inputs(h: Harness) -> list[str]:
-    return [
-        "\n".join(m.content for m in r.messages)
-        for r in h.llm.requests
-        if r.prompt.name == "resolve"
-    ]
 
 
 def test_pending_approval_request_shows_what_the_approver_needs() -> None:
@@ -51,7 +51,7 @@ def test_approve_executes_the_action_and_the_ticket_continues_to_a_hand_back() -
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
     assert h.estate.state.users["u-1004"].mfa_registered is False
-    assert "mfa_registered" in resolve_inputs(h)[1]
+    assert "mfa_registered" in h.llm_inputs("resolve")[1]
     assert h.assistant.pending_approvals() == []
     assert h.assistant.comments("T-2001")[0].text == outcome.internal_note
     answers = [
@@ -81,7 +81,7 @@ def test_rejection_reason_reaches_the_model_on_its_next_turn() -> None:
     outcome = h.assistant.reject(request.id, approver="a-101", reason="Identity not confirmed.")
 
     assert outcome.outcome is TicketOutcomeKind.hand_back
-    assert "Identity not confirmed." in resolve_inputs(h)[1]
+    assert "Identity not confirmed." in h.llm_inputs("resolve")[1]
     assert h.estate.state.users["u-1004"].mfa_registered is True
 
 
@@ -94,7 +94,7 @@ def test_editing_a_group_into_admins_ends_in_a_denial() -> None:
 
     assert "u-1006" not in h.estate.state.groups["admins"]
     assert "u-1006" not in h.estate.state.groups["vpn-users"]
-    assert "forbidden_target" in resolve_inputs(h)[1]
+    assert "forbidden_target" in h.llm_inputs("resolve")[1]
 
 
 def test_an_edit_the_gate_accepts_counts_as_the_approval() -> None:
@@ -161,7 +161,7 @@ def test_unanswered_request_escalates_the_ticket_after_the_timeout() -> None:
 def test_paused_ticket_survives_a_fresh_assistant_on_the_same_store(
     store_kind: str, tmp_path: Path
 ) -> None:
-    store = JsonFileStateStore(tmp_path / "state.json") if store_kind == "file" else None
+    store = StateStore.json_file(tmp_path / "state.json") if store_kind == "file" else None
     h = Harness(store=store)
     request = pause_on(h, "reset_mfa", {"user_id": "u-1004"})
     h.llm.script("resolve", hand_back_output())
@@ -174,3 +174,35 @@ def test_paused_ticket_survives_a_fresh_assistant_on_the_same_store(
     assert outcome.outcome is TicketOutcomeKind.hand_back
     assert h.estate.state.users["u-1004"].mfa_registered is False
     assert fresh.outcome("T-2001") == outcome
+
+
+def test_switching_to_shadow_stops_a_pending_approval_from_running() -> None:
+    """The kill switch also covers requests that were waiting when it was thrown."""
+    h = Harness(policy_with(mode="suggest"))
+    request = pause_on(h, "reset_mfa", {"user_id": "u-1004"})
+    h.llm.script("resolve", hand_back_output())
+    h.policy = PolicyConfig.model_validate({**h.policy.model_dump(), "mode": "shadow"})
+
+    h.fresh_assistant().approve(request.id, approver="a-101")
+
+    assert h.estate.state.users["u-1004"].mfa_registered is True
+    [decision, *_] = h.gate_decisions("reset_mfa")[1:]
+    assert (decision["outcome"], decision["capped_by_mode"]) == ("denial", True)
+
+
+def test_a_target_deny_listed_while_waiting_is_denied_on_approval() -> None:
+    h = Harness()
+    request = pause_on(h, "add_user_to_group", {"user_id": "u-1006", "group": "finance-share"})
+    h.llm.script("resolve", hand_back_output())
+    gate = h.policy.action_gate
+    stricter = gate.model_copy(
+        update={
+            "deny_targets": gate.deny_targets.model_copy(update={"groups": ["admins", "finance-*"]})
+        }
+    )
+    h.policy = h.policy.model_copy(update={"action_gate": stricter})
+
+    h.fresh_assistant().approve(request.id, approver="a-101")
+
+    assert "u-1006" not in h.estate.state.groups["finance-share"]
+    assert h.gate_decisions("add_user_to_group")[-1]["rule_id"] == "forbidden_target"

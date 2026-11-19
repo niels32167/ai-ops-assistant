@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -17,25 +17,13 @@ from scenario import (
 )
 
 from opsassistant.config import load_policy
-from opsassistant.models import AuditEvent, AuditStep, Mode, TicketOutcomeKind
+from opsassistant.models import AuditStep, Mode, TicketOutcomeKind
 
 REPO_POLICY = Path(__file__).parent.parent / "config" / "policy.yaml"
 
 
 def harness(mode: str) -> Harness:
     return Harness(policy_with(mode=mode))
-
-
-def gate_decisions(h: Harness, tool: str) -> list[dict[str, Any]]:
-    return [
-        e.payload["decision"]
-        for e in h.assistant.audit_trail("T-2001")
-        if e.step is AuditStep.action_gate and e.payload["action"]["tool"] == tool
-    ]
-
-
-def steps(h: Harness, step: AuditStep) -> list[AuditEvent]:
-    return [e for e in h.assistant.audit_trail("T-2001") if e.step is step]
 
 
 @pytest.mark.parametrize(
@@ -59,7 +47,7 @@ def test_same_scenario_in_each_mode(
 
     result = h.assistant.process(make_ticket(id="T-2001"))
 
-    [decision] = gate_decisions(h, "restart_service")
+    [decision] = h.gate_decisions("restart_service")
     assert (decision["outcome"], decision["capped_by_mode"]) == gate
     assert decision["rule_id"] == "medium_risk_nonprod"
     assert decision["rule_outcome"] == "allowed"
@@ -88,14 +76,14 @@ def test_shadow_mode_runs_reads_but_writes_nothing() -> None:
     assert h.estate.state.users["u-1004"].mfa_registered is True
     assert h.assistant.pending_approvals() == []
 
-    executed = [e.payload["tool"] for e in steps(h, AuditStep.tool) if e.payload["executed"]]
+    executed = [e.payload["tool"] for e in h.events(AuditStep.tool) if e.payload["executed"]]
     assert executed == ["check_disk_usage"]
-    dry_runs = [e.payload["tool"] for e in steps(h, AuditStep.dry_run)]
+    dry_runs = [e.payload["tool"] for e in h.events(AuditStep.dry_run)]
     assert dry_runs == ["clear_temp_files", "reset_mfa", "post_ticket_comment"]
     would_be = {
         tool: (d["rule_outcome"], d["capped_by_mode"])
         for tool in ("check_disk_usage", "clear_temp_files", "reset_mfa", "post_ticket_comment")
-        for d in gate_decisions(h, tool)
+        for d in h.gate_decisions(tool)
     }
     assert would_be == {
         "check_disk_usage": ("allowed", False),
@@ -103,7 +91,7 @@ def test_shadow_mode_runs_reads_but_writes_nothing() -> None:
         "reset_mfa": ("approval_request", True),
         "post_ticket_comment": ("allowed", True),
     }
-    assert steps(h, AuditStep.outcome)[0].payload["outcome"] == "hand_back"
+    assert h.events(AuditStep.outcome)[0].payload["outcome"] == "hand_back"
 
 
 def test_shadow_mode_writes_no_escalation_note() -> None:
@@ -152,7 +140,7 @@ def test_suggest_mode_keeps_denials() -> None:
 
     h.assistant.process(make_ticket(id="T-2001"))
 
-    [decision] = gate_decisions(h, "add_user_to_group")
+    [decision] = h.gate_decisions("add_user_to_group")
     assert (decision["outcome"], decision["rule_id"], decision["capped_by_mode"]) == (
         "denial",
         "forbidden_target",
@@ -165,3 +153,63 @@ def test_mode_comes_from_the_environment_before_the_policy_file() -> None:
     assert load_policy(REPO_POLICY, environ={"MODE": "shadow"}).mode is Mode.shadow
     with pytest.raises(ValidationError):
         load_policy(REPO_POLICY, environ={"MODE": "yolo"})
+
+
+def test_suggest_mode_escalation_is_final_at_once_and_only_its_note_waits() -> None:
+    h = harness("suggest")
+    h.llm.script("triage", triage_output(category="security", confidence=1.0))
+
+    outcome = h.assistant.process(make_ticket(id="T-2001"))
+
+    assert outcome.outcome is TicketOutcomeKind.escalation
+    assert outcome.queue == "security-queue"
+    assert h.assistant.comments("T-2001") == ()
+    [note_request] = h.assistant.pending_approvals()
+    assert note_request.action.tool == "post_ticket_comment"
+
+    after = h.assistant.approve(note_request.id, approver="a-101")
+
+    assert after == outcome
+    assert h.assistant.comments("T-2001")[0].text == outcome.internal_note
+
+
+def test_suggest_mode_timeout_escalates_at_once() -> None:
+    h = harness("suggest")
+    h.llm.script("triage", triage_output())
+    h.llm.script("resolve", action_output("reset_mfa", {"user_id": "u-1004"}))
+    h.assistant.process(make_ticket(id="T-2001"))
+
+    h.clock.advance(timedelta(minutes=61))
+    [outcome] = h.assistant.expire_approvals()
+
+    assert outcome.outcome is TicketOutcomeKind.escalation
+    assert outcome.queue == "service-desk"
+    [note_request] = h.assistant.pending_approvals()
+    assert note_request.action.tool == "post_ticket_comment"
+
+    h.clock.advance(timedelta(minutes=61))
+    assert h.assistant.expire_approvals() == [outcome]
+    assert h.assistant.pending_approvals() == []
+
+
+def test_a_hand_back_note_that_times_out_escalates_the_ticket() -> None:
+    h = harness("suggest")
+    h.llm.script("triage", triage_output())
+    h.llm.script("resolve", hand_back_output())
+    h.assistant.process(make_ticket(id="T-2001"))
+
+    h.clock.advance(timedelta(minutes=61))
+    [outcome] = h.assistant.expire_approvals()
+
+    assert outcome.outcome is TicketOutcomeKind.escalation
+    assert "timed out" in outcome.internal_note
+
+
+def test_failed_triage_in_suggest_mode_still_escalates_with_a_pending_note() -> None:
+    h = harness("suggest")
+    h.llm.script("triage", "not json", "still not json")
+
+    outcome = h.assistant.process(make_ticket(id="T-2001"))
+
+    assert outcome.outcome is TicketOutcomeKind.escalation
+    assert [r.action.tool for r in h.assistant.pending_approvals()] == ["post_ticket_comment"]

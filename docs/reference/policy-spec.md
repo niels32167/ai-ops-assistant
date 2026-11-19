@@ -62,6 +62,7 @@ In **shadow mode** the assistant writes nothing to tickets, internal notes and e
 mode: suggest                       # shadow | suggest | act
 
 ticket_gate:
+  security_queue: security-queue    # tickets flagged by the guardrails
   never_automate_categories:
     security: security-queue
     hr: hr-queue
@@ -92,10 +93,8 @@ action_gate:
       then: approval_request
 
 approval:
-  approver_role: approver
-  requester_may_approve: false
-  timeout_minutes: 60
-  on_timeout: escalation
+  approvers: [a-101, a-102]         # the people with the approver role; never the requester
+  timeout_minutes: 60               # an unanswered approval request escalates the ticket
 ```
 
 ## Approval request contents

@@ -54,9 +54,20 @@ class LLMRequest:
 
 @dataclass(frozen=True)
 class Usage:
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+    @property
+    def tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    def __add__(self, other: Usage) -> Usage:
+        return Usage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cost_usd=self.cost_usd + other.cost_usd,
+        )
 
 
 @dataclass(frozen=True)
@@ -83,11 +94,24 @@ class LLMResult(Generic[T]):
     prompt: PromptRef
 
 
-class LLMUnavailableError(Exception):
+class LLMCallError(Exception):
+    """A model call that failed for good, after its retries."""
+
+    usage: Usage = Usage()
+    """What the failed attempts used; they still count against the ticket's budget."""
+
+    def describe(self) -> str:
+        raise NotImplementedError
+
+
+class LLMUnavailableError(LLMCallError):
     """A timeout or API error. Adapters raise this; the call is retried with backoff."""
 
+    def describe(self) -> str:
+        return f"The LLM provider was unavailable after retries: {self}"
 
-class InvalidModelOutputError(Exception):
+
+class InvalidModelOutputError(LLMCallError):
     """The model's output did not match the schema. It must not reach a gate or a tool."""
 
     def __init__(self, prompt: PromptRef, raw_output: Any, error: ValidationError) -> None:
@@ -95,6 +119,9 @@ class InvalidModelOutputError(Exception):
         self.prompt = prompt
         self.raw_output = raw_output
         self.error = error
+
+    def describe(self) -> str:
+        return f"The model returned invalid output for {self.prompt.id}, also after a retry."
 
 
 @dataclass(frozen=True)
@@ -108,12 +135,7 @@ class RetryPolicy:
     backoff_seconds: float = 1.0
 
 
-def _add(a: Usage, b: Usage) -> Usage:
-    return Usage(
-        input_tokens=a.input_tokens + b.input_tokens,
-        output_tokens=a.output_tokens + b.output_tokens,
-        cost_usd=a.cost_usd + b.cost_usd,
-    )
+RETRY_POLICY = RetryPolicy()
 
 
 def _as_text(output: Any) -> str:
@@ -128,14 +150,15 @@ def complete_structured(
     tools: tuple[ToolSpec, ...] = (),
     *,
     sleep: Callable[[float], None],
-    retry: RetryPolicy = RetryPolicy(),
 ) -> LLMResult[T]:
-    """Call the model and validate its output against ``schema``, retrying as the
-    retry policy says. The returned usage covers every attempt.
+    """Call the model and validate its output against ``schema``, retrying as
+    RETRY_POLICY says. The returned usage covers every attempt.
 
-    Raises InvalidModelOutputError or LLMUnavailableError when the retries run out.
+    Raises InvalidModelOutputError or LLMUnavailableError when the retries run out;
+    the error carries the usage of the failed attempts.
     """
-    usage = Usage(0, 0, 0.0)
+    retry = RETRY_POLICY
+    usage = Usage()
     validation_failures = 0
     unavailable_failures = 0
     started = time.perf_counter()
@@ -148,13 +171,14 @@ def complete_structured(
         )
         try:
             raw = adapter.complete(request)
-        except LLMUnavailableError:
+        except LLMUnavailableError as error:
             unavailable_failures += 1
             if unavailable_failures > retry.unavailable_retries:
+                error.usage = usage
                 raise
             sleep(retry.backoff_seconds * 2 ** (unavailable_failures - 1))
             continue
-        usage = _add(usage, raw.usage)
+        usage += raw.usage
         try:
             if isinstance(raw.output, str):
                 value = schema.model_validate_json(raw.output)
@@ -163,7 +187,9 @@ def complete_structured(
         except ValidationError as error:
             validation_failures += 1
             if validation_failures > retry.validation_retries:
-                raise InvalidModelOutputError(prompt, raw.output, error) from error
+                invalid = InvalidModelOutputError(prompt, raw.output, error)
+                invalid.usage = usage
+                raise invalid from error
             messages = (
                 *messages,
                 Message(role="assistant", content=_as_text(raw.output)),
