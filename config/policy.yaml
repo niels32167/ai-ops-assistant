@@ -1,6 +1,6 @@
 # Policy for the AI Ops Assistant. See docs/reference/policy-spec.md.
 
-mode: suggest # shadow | suggest | act
+mode: suggest # shadow | suggest | act; the MODE environment variable overrides this
 
 ticket_gate:
   security_queue: security-queue # tickets flagged by the guardrails

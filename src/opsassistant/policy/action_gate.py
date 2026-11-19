@@ -2,7 +2,8 @@
 
 The deny-list is checked first (rule forbidden_target). Then the rules from the policy
 file run in order and the first match wins. Nothing matched means the configured
-default (an approval request). The gate never looks at triage confidence.
+default (an approval request). Finally the mode caps the outcome; it can only make it
+stricter. The gate never looks at triage confidence.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from opsassistant.models import (
     ActionGateDecision,
     ActionGateOutcome,
     ActionTarget,
+    Mode,
     ProposedAction,
     RiskLevel,
 )
@@ -43,28 +45,56 @@ def _matches(
     return True
 
 
-def decide(
+def _rules(
     action: ProposedAction, risk: RiskLevel, target: ActionTarget, config: ActionGateConfig
-) -> ActionGateDecision:
+) -> tuple[ActionGateOutcome, str, str]:
     forbidden = _forbidden(target, config.deny_targets)
     if forbidden is not None:
-        return ActionGateDecision(
-            outcome=ActionGateOutcome.denial,
-            rule_id="forbidden_target",
-            capped_by_mode=False,
-            explanation=f"{forbidden} is on the deny-list.",
-        )
+        return ActionGateOutcome.denial, "forbidden_target", f"{forbidden} is on the deny-list."
     for rule in config.rules:
         if _matches(rule.when, action, risk, target):
-            return ActionGateDecision(
-                outcome=rule.then,
-                rule_id=rule.id,
-                capped_by_mode=False,
-                explanation=f"Rule '{rule.id}' matched {action.tool} (risk {risk.value}).",
+            return (
+                rule.then,
+                rule.id,
+                f"Rule '{rule.id}' matched {action.tool} (risk {risk.value}).",
             )
+    return (
+        config.default,
+        "default",
+        f"No rule matched {action.tool} (risk {risk.value}); default applies.",
+    )
+
+
+def _ceiling(outcome: ActionGateOutcome, risk: RiskLevel, mode: Mode) -> ActionGateOutcome:
+    """The strictest outcome the mode permits. Reads are never capped."""
+    if risk is RiskLevel.read or outcome is ActionGateOutcome.denial:
+        return outcome
+    if mode is Mode.shadow:
+        return ActionGateOutcome.denial
+    if mode is Mode.suggest:
+        return ActionGateOutcome.approval_request
+    return outcome
+
+
+def decide(
+    action: ProposedAction,
+    risk: RiskLevel,
+    target: ActionTarget,
+    mode: Mode,
+    config: ActionGateConfig,
+) -> ActionGateDecision:
+    rule_outcome, rule_id, explanation = _rules(action, risk, target, config)
+    outcome = _ceiling(rule_outcome, risk, mode)
+    capped = outcome is not rule_outcome
+    if capped:
+        explanation += (
+            f" {mode.value.capitalize()} mode makes it {outcome.value} "
+            f"instead of {rule_outcome.value}."
+        )
     return ActionGateDecision(
-        outcome=config.default,
-        rule_id="default",
-        capped_by_mode=False,
-        explanation=f"No rule matched {action.tool} (risk {risk.value}); default applies.",
+        outcome=outcome,
+        rule_id=rule_id,
+        rule_outcome=rule_outcome,
+        capped_by_mode=capped,
+        explanation=explanation,
     )

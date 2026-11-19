@@ -26,7 +26,8 @@ def _action_lines(actions: list[ActionRecord]) -> list[str]:
         action, decision = record.action, record.decision
         line = (
             f"- {action.tool} {json.dumps(action.args)}: "
-            f"{decision.outcome.value} (rule {decision.rule_id})"
+            f"{decision.outcome.value} (rule {decision.rule_id}"
+            f"{', capped by mode' if decision.capped_by_mode else ''})"
         )
         if record.result is not None:
             status = "ok" if record.result.ok else "failed"

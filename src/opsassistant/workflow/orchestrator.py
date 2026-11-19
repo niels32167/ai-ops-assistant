@@ -47,9 +47,11 @@ from opsassistant.tools.registry import (
 from opsassistant.tools.simulated_env import SimulatedEstate
 from opsassistant.workflow import notes
 from opsassistant.workflow.resolution import (
+    Ending,
     EscalationRequest,
     HandBack,
     PausedTicket,
+    ProposeAction,
     ResolutionState,
     Turn,
     resolve,
@@ -162,7 +164,7 @@ class Orchestrator:
         return self._continue(run, paused, feedback)
 
     def time_out(self, request: ApprovalRequest) -> TicketOutcome:
-        _, run = self._resume(request, ApprovalStatus.timed_out, approver=None)
+        paused, run = self._resume(request, ApprovalStatus.timed_out, approver=None)
         self._deps.store.drop_paused(request.id)
         queue = self._deps.policy.ticket_gate.default_queue
         minutes = self._deps.policy.approval.timeout_minutes
@@ -170,6 +172,15 @@ class Orchestrator:
             f"Approval request {request.id} for {request.action.tool} timed out "
             f"after {minutes} minutes."
         )
+        if paused.ending is not None:
+            # The held action was the final note itself. End without another note,
+            # so a timeout can't start a chain of new approval requests.
+            ending = Ending(
+                kind=TicketOutcomeKind.escalation,
+                queue=queue,
+                note=f"{paused.ending.note}\n{reason}",
+            )
+            return self._complete(run, ending)
         note = notes.requested_escalation_note(run.triage, queue, reason, run.actions)
         return self._finish(run, TicketOutcomeKind.escalation, note, queue)
 
@@ -211,6 +222,8 @@ class Orchestrator:
         self, run: TicketRun, paused: PausedTicket, feedback: dict[str, Any]
     ) -> TicketOutcome:
         self._deps.store.drop_paused(paused.request_id)
+        if paused.ending is not None:
+            return self._complete(run, paused.ending)
         state = paused.state.with_turn(Turn(proposal=paused.pending, feedback=feedback))
         return self._resolution_loop(run, state)
 
@@ -247,27 +260,37 @@ class Orchestrator:
 
             step = self._run_action(run, decision.to_proposed_action())
             if step.approval is not None:
-                deps.store.save_approval(step.approval)
-                deps.store.save_paused(
-                    PausedTicket(
-                        trace_id=run.trace.trace_id,
-                        request_id=step.approval.id,
-                        state=state,
-                        pending=decision,
-                        actions=run.actions,
-                    )
-                )
-                return self._save(
-                    TicketOutcome(
-                        ticket_id=run.ticket.id,
-                        outcome=TicketOutcomeKind.awaiting_approval,
-                        internal_note=(
-                            f"Paused: {decision.tool} waits on approval request {step.approval.id}."
-                        ),
-                        actions=list(run.actions),
-                    )
-                )
+                return self._pause(run, state, decision, step.approval)
             state = state.with_turn(Turn(proposal=decision, feedback=step.feedback))
+
+    def _pause(
+        self,
+        run: TicketRun,
+        state: ResolutionState,
+        pending: ProposeAction,
+        request: ApprovalRequest,
+        ending: Ending | None = None,
+    ) -> TicketOutcome:
+        store = self._deps.store
+        store.save_approval(request)
+        store.save_paused(
+            PausedTicket(
+                trace_id=run.trace.trace_id,
+                request_id=request.id,
+                state=state,
+                pending=pending,
+                actions=run.actions,
+                ending=ending,
+            )
+        )
+        return self._save(
+            TicketOutcome(
+                ticket_id=run.ticket.id,
+                outcome=TicketOutcomeKind.awaiting_approval,
+                internal_note=f"Paused: {pending.tool} waits on approval request {request.id}.",
+                actions=list(run.actions),
+            )
+        )
 
     def _run_action(
         self, run: TicketRun, action: ProposedAction, approved_by: str | None = None
@@ -296,7 +319,9 @@ class Orchestrator:
             return ActionStep(feedback={"tool": action.tool, "error": str(error)})
 
         target = tool.target(args, run.context)
-        decision = action_gate.decide(action, tool.risk, target, deps.policy.action_gate)
+        decision = action_gate.decide(
+            action, tool.risk, target, deps.policy.mode, deps.policy.action_gate
+        )
         run.trace.record(
             AuditStep.action_gate,
             {
@@ -309,6 +334,18 @@ class Orchestrator:
 
         if decision.outcome is ActionGateOutcome.denial:
             run.actions.append(ActionRecord(action=action, decision=decision))
+            if decision.capped_by_mode:
+                # Shadow mode: the write is not executed. The model gets the dry-run
+                # back so it can carry on as it would have.
+                return ActionStep(
+                    feedback={
+                        "tool": action.tool,
+                        "executed": False,
+                        "mode": deps.policy.mode.value,
+                        "would_be": decision.rule_outcome.value,
+                        "dry_run": dry_run,
+                    }
+                )
             return ActionStep(
                 feedback={
                     "tool": action.tool,
@@ -357,20 +394,30 @@ class Orchestrator:
     def _finish(
         self, run: TicketRun, kind: TicketOutcomeKind, note: str, queue: str | None = None
     ) -> TicketOutcome:
-        """Post the internal note and record how the ticket ended."""
-        self._run_action(
-            run,
-            ProposedAction(
-                tool=POST_TICKET_COMMENT.name,
-                args={"ticket_id": run.ticket.id, "text": note, "visibility": "internal"},
-                reason="Internal note for analysts.",
-            ),
+        """Post the internal note through the action gate, then end the ticket.
+
+        If the gate holds the note for approval (suggest mode), the ticket pauses and
+        ends once the request is answered.
+        """
+        ending = Ending(kind=kind, queue=queue, note=note)
+        note_action = ProposeAction(
+            kind="action",
+            tool=POST_TICKET_COMMENT.name,
+            args={"ticket_id": run.ticket.id, "text": note, "visibility": "internal"},
+            reason="Internal note for analysts.",
         )
+        step = self._run_action(run, note_action.to_proposed_action())
+        if step.approval is not None:
+            state = ResolutionState(ticket=run.ticket, triage=run.triage)
+            return self._pause(run, state, note_action, step.approval, ending)
+        return self._complete(run, ending)
+
+    def _complete(self, run: TicketRun, ending: Ending) -> TicketOutcome:
         outcome = TicketOutcome(
             ticket_id=run.ticket.id,
-            outcome=kind,
-            queue=queue,
-            internal_note=note,
+            outcome=ending.kind,
+            queue=ending.queue,
+            internal_note=ending.note,
             actions=list(run.actions),
         )
         run.trace.record(AuditStep.outcome, outcome.model_dump(mode="json"))

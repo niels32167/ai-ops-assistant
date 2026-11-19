@@ -24,6 +24,7 @@ from opsassistant.models import (
     ProposedAction,
     StrictModel,
     Ticket,
+    TicketOutcomeKind,
     TriageResult,
 )
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
@@ -82,6 +83,14 @@ class ResolutionState(StrictModel):
         return self.model_copy(update={"turns": (*self.turns, turn)})
 
 
+class Ending(StrictModel):
+    """How a ticket ends once its internal note is through the action gate."""
+
+    kind: TicketOutcomeKind
+    queue: str | None = None
+    note: str
+
+
 class PausedTicket(StrictModel):
     """A ticket waiting on an approval request, with everything needed to resume it."""
 
@@ -90,6 +99,9 @@ class PausedTicket(StrictModel):
     state: ResolutionState
     pending: ProposeAction
     actions: list[ActionRecord]
+    ending: Ending | None = None
+    """Set when the pending action is the final internal note (e.g. in suggest mode):
+    answering the request ends the ticket instead of resuming the Resolution step."""
 
 
 def render_messages(state: ResolutionState) -> tuple[Message, ...]:

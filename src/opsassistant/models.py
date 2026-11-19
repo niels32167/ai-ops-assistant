@@ -137,6 +137,9 @@ class ActionGateOutcome(StrEnum):
 class ActionGateDecision(StrictModel):
     outcome: ActionGateOutcome
     rule_id: str
+    rule_outcome: ActionGateOutcome = Field(
+        description="What the rule decided before the mode ceiling; differs when capped."
+    )
     capped_by_mode: bool
     explanation: str
 
