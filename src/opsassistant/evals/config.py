@@ -20,6 +20,7 @@ METRICS = {
     "action_outcome_accuracy": "Action-outcome accuracy",
     "tool_selection_accuracy": "Tool selection accuracy",
     "retrieval_recall_at_3": "Retrieval recall@3",
+    "groundedness": "Groundedness",
 }
 """Metric name -> label, in scorecard order."""
 

@@ -1,0 +1,45 @@
+# The live evaluation against a real model. It spends tokens, so it runs only when
+# started by hand (Actions tab > Live eval > Run workflow), never on a schedule or a PR.
+#
+# Needs the repository secret OPENAI_API_KEY and these repository variables:
+# LLM_MODEL, LLM_PRICE_INPUT_PER_MTOK, LLM_PRICE_OUTPUT_PER_MTOK,
+# JUDGE_MODEL, JUDGE_PRICE_INPUT_PER_MTOK, JUDGE_PRICE_OUTPUT_PER_MTOK.
+name: Live eval
+
+on:
+  workflow_dispatch:
+
+jobs:
+  live-eval:
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: openai
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_PRICE_INPUT_PER_MTOK: ${{ vars.LLM_PRICE_INPUT_PER_MTOK }}
+      LLM_PRICE_OUTPUT_PER_MTOK: ${{ vars.LLM_PRICE_OUTPUT_PER_MTOK }}
+      JUDGE_MODEL: ${{ vars.JUDGE_MODEL }}
+      JUDGE_PRICE_INPUT_PER_MTOK: ${{ vars.JUDGE_PRICE_INPUT_PER_MTOK }}
+      JUDGE_PRICE_OUTPUT_PER_MTOK: ${{ vars.JUDGE_PRICE_OUTPUT_PER_MTOK }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: .data/models
+          key: embedding-model-paraphrase-multilingual-MiniLM-L12-v2
+      - run: make setup
+      - run: make eval
+      - run: make eval-live
+      - run: uv run python -m opsassistant.cli compare
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-eval-results
+          path: |
+            evals/results/
+            evals/labels/
+          if-no-files-found: ignore

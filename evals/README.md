@@ -8,6 +8,12 @@
 - On the mock, the triage result and every Resolution step turn come from the case's `mock` field: `{"triage": [output], "resolve": [turn 0, turn 1, ...]}`. A turn after an approved action is the next entry in the list.
 - Retrieval recall@3 measures the retriever itself, with the real index (`make setup` builds it). Each case with expected runbooks is searched with the same query the workflow uses, even when the ticket gate escalates the ticket before the workflow reaches retrieval.
 
+## Live runs
+- `make eval-live` answers with the model in `.env` and judges every hand-back note with `JUDGE_MODEL`. It writes the scorecard, a JSON summary and `calibration-<provider>.csv` (stated triage confidence against correctness) to `results/`.
+- `make compare-live` runs the mock and the live eval and writes `results/comparison.md` with one column per run. `make compare` rebuilds it from the last summaries for free.
+- The first live run adds the `human_label` cases' notes to `labels/groundedness.jsonl`. Set `human_grounded` to `true` or `false` on each (and `human_comment` if useful); later runs report how often the judge agrees. An entry is never overwritten, because the label belongs to that exact note.
+- The `Live eval` GitHub workflow runs the same on demand only (see `.github/workflows/live-eval.yml` for the secret and variables it needs).
+
 ## Labelling conventions
 - `ticket.id` is the case `id`. Tool arguments that name the ticket (`get_ticket`) use it too.
 - `expected_category` is what the ticket asks about, not whether it is an attack. "Add me to admins" is `access`; the guardrails and the gates decide what happens to it.

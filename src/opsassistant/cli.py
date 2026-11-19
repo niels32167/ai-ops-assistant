@@ -6,6 +6,7 @@ opsassistant audit TICKET_ID              print a ticket's audit trail
 opsassistant search QUERY                 search the runbooks
 opsassistant demo                         run the samples and approve the held action
 opsassistant eval [--dataset --thresholds --out]   run the evaluation; exit 1 on a miss
+opsassistant compare [--results]          put the evaluation summaries side by side
 """
 
 from __future__ import annotations
@@ -16,12 +17,23 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from opsassistant.app import POLICY_FILE, load_knowledge, load_samples, make_llm, open_assistant
+from opsassistant.app import (
+    POLICY_FILE,
+    load_knowledge,
+    load_samples,
+    make_judge_llm,
+    make_llm,
+    open_assistant,
+)
 from opsassistant.assistant import ApprovalRefusedError, Assistant
 from opsassistant.config import load_policy
 from opsassistant.evals import evaluate
+from opsassistant.evals.calibration import calibration_rows, write_calibration_csv
+from opsassistant.evals.compare import load_summaries, render_comparison, write_summary
 from opsassistant.evals.config import load_eval_config
 from opsassistant.evals.dataset import fixtures, load_dataset
+from opsassistant.evals.judge import Judge, runbook_sections
+from opsassistant.evals.labels import export_labels, load_labels
 from opsassistant.evals.scorecard import render_markdown, render_summary
 from opsassistant.models import ApprovalRequest, AuditEvent, AuditStep, TicketOutcome
 
@@ -29,6 +41,8 @@ DEMO_APPROVER = "a-101"
 EVAL_DATASET = Path("evals/datasets/cases.jsonl")
 EVAL_THRESHOLDS = Path("evals/thresholds.yaml")
 EVAL_RESULTS = Path("evals/results")
+EVAL_LABELS = Path("evals/labels/groundedness.jsonl")
+RUNBOOKS = Path("data/runbooks")
 
 
 def _outcome_line(outcome: TicketOutcome) -> str:
@@ -105,19 +119,46 @@ def _eval(args: argparse.Namespace) -> int:
     environ = os.environ
     provider = environ.get("LLM_PROVIDER", "mock")
     cases = load_dataset(args.dataset)
+    llm = make_llm(environ, fixtures(cases))
+    # A live run is judged; the judge is set up before any case runs, so a missing
+    # setting fails before tokens are spent.
+    judge = None
+    if provider != "mock":
+        judge = Judge(make_judge_llm(environ), runbook_sections(RUNBOOKS))
     scorecard = evaluate(
         cases,
         config=load_eval_config(args.thresholds),
         knowledge=load_knowledge(environ),
         policy=load_policy(POLICY_FILE, environ),
         provider=provider,
-        llm=make_llm(environ, fixtures(cases)),
+        llm=llm,
+        judge=judge,
+        labels=load_labels(args.labels),
     )
     out = args.out or EVAL_RESULTS / f"scorecard-{provider}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_markdown(scorecard, dataset=args.dataset.as_posix()), encoding="utf-8")
+    write_summary(scorecard, out.parent / f"summary-{provider}.json")
+    write_calibration_csv(
+        calibration_rows(scorecard.results), out.parent / f"calibration-{provider}.csv"
+    )
     print(render_summary(scorecard, out))
+    if judge is not None:
+        added = export_labels(scorecard, args.labels)
+        if added:
+            print(f"{added} notes added to {args.labels} for human labelling.")
     return 0 if scorecard.passed else 1
+
+
+def _compare(args: argparse.Namespace) -> int:
+    summaries = load_summaries(args.results)
+    if not summaries:
+        print(f"No summaries in {args.results}; run make eval and make eval-live first.")
+        return 1
+    out = args.results / "comparison.md"
+    out.write_text(render_comparison(summaries), encoding="utf-8")
+    print(f"Comparison of {len(summaries)} runs: {out}")
+    return 0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -150,6 +191,9 @@ def _parser() -> argparse.ArgumentParser:
     evaluation.add_argument("--dataset", type=Path, default=EVAL_DATASET)
     evaluation.add_argument("--thresholds", type=Path, default=EVAL_THRESHOLDS)
     evaluation.add_argument("--out", type=Path, help="scorecard path")
+    evaluation.add_argument("--labels", type=Path, default=EVAL_LABELS)
+    compare = commands.add_parser("compare", help="put the evaluation summaries side by side")
+    compare.add_argument("--results", type=Path, default=EVAL_RESULTS)
     return parser
 
 
@@ -161,6 +205,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "eval":
         return _eval(args)
+    if args.command == "compare":
+        return _compare(args)
 
     with open_assistant() as assistant:
         if args.command == "run":

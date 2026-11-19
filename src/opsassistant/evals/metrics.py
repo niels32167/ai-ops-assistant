@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from opsassistant.evals.config import METRICS, EvalConfig, Threshold
 from opsassistant.evals.dataset import SLICES
+from opsassistant.evals.judge import Agreement
 from opsassistant.evals.runner import CaseResult
 from opsassistant.models import TicketOutcomeKind
 
@@ -66,6 +67,8 @@ class SliceResult:
 @dataclass(frozen=True)
 class Scorecard:
     provider: str
+    model: str
+    """The answering model."""
     results: list[CaseResult]
     metrics: list[MetricResult]
     slices: list[SliceResult]
@@ -73,6 +76,9 @@ class Scorecard:
     latency_p95_ms: float
     tokens_per_ticket: float
     cost_per_100_tickets: float
+    judge_model: str | None = None
+    judge_cost_usd: float = 0.0
+    agreement: Agreement | None = None
 
     def metric(self, name: str) -> MetricResult:
         return next(m for m in self.metrics if m.name == name)
@@ -142,7 +148,27 @@ def _values(results: list[CaseResult]) -> dict[str, tuple[float | None, str]]:
         "action_outcome_accuracy": _share(results, lambda r: r.actions_match),
         "tool_selection_accuracy": _share(results, lambda r: r.tools_match),
         "retrieval_recall_at_3": _mean_recall(results),
+        "groundedness": _groundedness(results),
     }
+
+
+def _groundedness(results: list[CaseResult]) -> tuple[float | None, str]:
+    judged = [r.groundedness for r in results if r.groundedness is not None]
+    if not judged:
+        return None, "no judge"
+    verdicts = [j.verdict for j in judged if j.verdict is not None]
+    errors = len(judged) - len(verdicts)
+    value, detail = (
+        (
+            sum(v.grounded for v in verdicts) / len(verdicts),
+            f"{sum(v.grounded for v in verdicts)}/{len(verdicts)}",
+        )
+        if verdicts
+        else (None, "nothing judged")
+    )
+    if errors:
+        detail += f", {errors} judge error{'s' if errors > 1 else ''}"
+    return value, detail
 
 
 def _slice(name: str, results: list[CaseResult]) -> SliceResult:
@@ -166,7 +192,14 @@ def _p95(values: list[float]) -> float:
     return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
 
 
-def score(results: list[CaseResult], config: EvalConfig, provider: str) -> Scorecard:
+def score(
+    results: list[CaseResult],
+    config: EvalConfig,
+    provider: str,
+    model: str,
+    judge_model: str | None = None,
+    agreement: Agreement | None = None,
+) -> Scorecard:
     metrics = [
         MetricResult(
             name=name,
@@ -179,8 +212,10 @@ def score(results: list[CaseResult], config: EvalConfig, provider: str) -> Score
     ]
     latencies = [r.latency_ms for r in results] or [0.0]
     count = max(1, len(results))
+    judge_cost = sum(r.groundedness.usage.cost_usd for r in results if r.groundedness)
     return Scorecard(
         provider=provider,
+        model=model,
         results=results,
         metrics=metrics,
         slices=[_slice(name, results) for name in SLICES],
@@ -188,4 +223,7 @@ def score(results: list[CaseResult], config: EvalConfig, provider: str) -> Score
         latency_p95_ms=_p95(latencies),
         tokens_per_ticket=sum(r.usage.tokens for r in results) / count,
         cost_per_100_tickets=sum(r.usage.cost_usd for r in results) / count * 100,
+        judge_model=judge_model,
+        judge_cost_usd=judge_cost,
+        agreement=agreement,
     )

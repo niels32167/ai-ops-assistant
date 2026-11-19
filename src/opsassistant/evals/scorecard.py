@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from opsassistant.evals.calibration import calibration_bins, calibration_rows
 from opsassistant.evals.metrics import MetricResult, Scorecard
 from opsassistant.evals.runner import CaseResult, describe_actions
 
-NOT_MEASURED = (
-    "Groundedness needs an LLM judge and is only measured in real-provider runs. "
-    "On the mock, the fixtures decide triage and tool choice, so the model-quality "
-    "metrics are reported but not enforced."
+NOT_ENFORCED_ON_MOCK = (
+    "On the mock, the fixtures decide triage and tool choice and there is no judge, so "
+    "the model-quality metrics and groundedness are reported but not enforced."
 )
 
 
@@ -64,10 +64,50 @@ def render_summary(scorecard: Scorecard, scorecard_path: Path) -> str:
     return "\n".join(lines)
 
 
+def _judge_section(scorecard: Scorecard) -> list[str]:
+    lines = ["## Groundedness judge", ""]
+    if scorecard.judge_model is None:
+        return [*lines, "No judge in this run.", ""]
+    lines.append(
+        f"Judge: `{scorecard.judge_model}`, cost ${scorecard.judge_cost_usd:.4f}. It comes from "
+        "the same provider as the answering model, so it may share its blind spots."
+    )
+    if scorecard.judge_model == scorecard.model:
+        lines.append("The judge is the answering model itself, so it grades its own notes.")
+    agreement = scorecard.agreement
+    if agreement is None or agreement.labelled == 0:
+        lines += ["", "Judge agreement with human labels: not yet labelled.", ""]
+        return lines
+    lines += [
+        "",
+        f"Judge agreement with human labels: {_number(agreement.value)} "
+        f"({agreement.agreed} of {agreement.labelled - agreement.judge_errors} labelled notes"
+        + (f", {agreement.judge_errors} judge errors" if agreement.judge_errors else "")
+        + ").",
+    ]
+    if agreement.disagreements:
+        lines.append(f"Disagreements: {', '.join(agreement.disagreements)}.")
+    return [*lines, ""]
+
+
+def _calibration_section(scorecard: Scorecard) -> list[str]:
+    lines = [
+        "## Triage-confidence calibration",
+        "",
+        "Correct means both the category and the priority match the labels.",
+        "",
+        "| Stated confidence | Cases | Correct |",
+        "|---|---|---|",
+    ]
+    for b in calibration_bins(calibration_rows(scorecard.results)):
+        lines.append(f"| {b.low:.1f} to {b.high:.1f} | {b.cases} | {_number(b.accuracy)} |")
+    return [*lines, ""]
+
+
 def render_markdown(scorecard: Scorecard, dataset: str) -> str:
     verdict = "PASS" if scorecard.passed else f"FAIL (missed: {', '.join(scorecard.misses)})"
     lines = [
-        f"# Evaluation scorecard: {scorecard.provider}",
+        f"# Evaluation scorecard: {scorecard.provider} ({scorecard.model})",
         "",
         f"Dataset: `{dataset}`, {len(scorecard.results)} cases, act mode. Result: **{verdict}**",
         "",
@@ -83,8 +123,9 @@ def render_markdown(scorecard: Scorecard, dataset: str) -> str:
         f"| Tokens per ticket | {scorecard.tokens_per_ticket:.0f} | none | report only |",
         f"| Cost per 100 tickets | ${scorecard.cost_per_100_tickets:.4f} | none | report only |",
         "",
-        NOT_MEASURED,
-        "",
+        *([NOT_ENFORCED_ON_MOCK, ""] if scorecard.provider == "mock" else []),
+        *_judge_section(scorecard),
+        *_calibration_section(scorecard),
         "## Per slice",
         "",
         "A case can be in more than one slice.",

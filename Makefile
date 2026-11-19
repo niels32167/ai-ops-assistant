@@ -1,4 +1,5 @@
-.PHONY: setup ingest demo demo-live eval eval-live test lint typecheck fresh-runtime check-live
+.PHONY: setup ingest demo demo-live eval eval-live compare compare-live test lint typecheck \
+	fresh-runtime check-live
 
 # `make demo` and `make eval` always use the offline mock, whatever .env says. Only
 # the -live targets call the real provider that LLM_PROVIDER in .env names, and only
@@ -6,7 +7,8 @@
 -include .env
 export ANTHROPIC_API_KEY OPENAI_API_KEY AZURE_OPENAI_API_KEY AZURE_OPENAI_ENDPOINT \
 	AZURE_OPENAI_API_VERSION LLM_MODEL LLM_PRICE_INPUT_PER_MTOK LLM_PRICE_OUTPUT_PER_MTOK \
-	LLM_TIMEOUT_SECONDS
+	LLM_TIMEOUT_SECONDS JUDGE_PROVIDER JUDGE_MODEL JUDGE_PRICE_INPUT_PER_MTOK \
+	JUDGE_PRICE_OUTPUT_PER_MTOK
 LIVE_PROVIDER := $(LLM_PROVIDER)
 
 setup:
@@ -39,6 +41,14 @@ eval:
 
 eval-live: check-live
 	LLM_PROVIDER=$(LIVE_PROVIDER) HF_HUB_OFFLINE=1 uv run python -m opsassistant.cli eval
+
+compare: # side by side, from the summaries the last eval runs wrote; free
+	uv run python -m opsassistant.cli compare
+
+compare-live: check-live # mock and live eval, then the comparison; a live miss still compares
+	$(MAKE) eval
+	-$(MAKE) eval-live
+	$(MAKE) compare
 
 test:
 	uv run pytest

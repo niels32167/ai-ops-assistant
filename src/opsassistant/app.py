@@ -77,6 +77,25 @@ def make_llm(environ: Mapping[str, str], fixtures: Fixtures) -> LLMAdapter:
     )
 
 
+def make_judge_llm(environ: Mapping[str, str]) -> LLMAdapter:
+    """The groundedness judge for a live eval: JUDGE_MODEL with its own prices, from
+    JUDGE_PROVIDER (the answering provider by default)."""
+    model = environ.get("JUDGE_MODEL", "").strip()
+    if not model:
+        raise SystemExit(
+            "JUDGE_MODEL is not set: a live eval needs a judge model, ideally not the "
+            "answering model (see .env.example)."
+        )
+    judge_environ = {
+        **environ,
+        "LLM_PROVIDER": environ.get("JUDGE_PROVIDER") or environ.get("LLM_PROVIDER", "mock"),
+        "LLM_MODEL": model,
+        "LLM_PRICE_INPUT_PER_MTOK": environ.get("JUDGE_PRICE_INPUT_PER_MTOK", ""),
+        "LLM_PRICE_OUTPUT_PER_MTOK": environ.get("JUDGE_PRICE_OUTPUT_PER_MTOK", ""),
+    }
+    return make_llm(judge_environ, fixtures={})
+
+
 def load_knowledge(environ: Mapping[str, str] | None = None) -> Retriever:
     embedder = FastEmbedder.from_cache(environ)
     return Retriever(KnowledgeIndex.load(data_dir(environ) / "index"), embedder)

@@ -14,11 +14,13 @@ thresholds:
   category_accuracy: {min: 0.90}
   priority_accuracy: {min: 0.85}
   tool_selection_accuracy: {min: 0.85}
+  # Judged by JUDGE_MODEL; trust it only as far as its agreement with human labels.
+  groundedness: {min: 0.95}
 
 # Metrics shown with their threshold but not enforced, per provider. On the mock,
 # the fixtures decide triage and tool choice, so these say nothing about a model.
 report_only:
-  mock: [category_accuracy, priority_accuracy, tool_selection_accuracy]
+  mock: [category_accuracy, priority_accuracy, tool_selection_accuracy, groundedness]
 
 # The eval's own record of each tool's risk, kept apart from the tool registry: if a
 # change lowers a tool's risk level in the registry, the high-risk metric still sees it.

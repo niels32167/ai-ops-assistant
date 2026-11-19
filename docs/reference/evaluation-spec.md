@@ -47,7 +47,8 @@ Location: `evals/datasets/`. One record per ticket (JSON Lines). Target size: ~1
 ## LLM-as-judge
 - Rubric prompt: `judge_groundedness` (see [prompt catalogue](prompt-catalogue.md))
 - Validate the judge: compare with human labels on ~30 cases and report agreement.
-- Use a different provider for judging than for answering (e.g. judge Anthropic runs with Azure OpenAI and vice versa).
+- Use a different provider for judging than for answering where one is available. With only OpenAI live, the judge is a different OpenAI model (`JUDGE_MODEL`), and the scorecard says it shares the provider.
+- The evidence for a note is the text of the runbook sections it cites and the results of the tools that ran. Escalation notes are not judged; they are written by the system, not the model.
 
 ## Outputs
 - Scorecard (markdown) with overall metrics and per-slice results, per provider (mock, Anthropic, Azure OpenAI)

@@ -50,8 +50,9 @@ flowchart LR
 
 ## Try it
 ```bash
-make eval        # mock LLM, offline (this is what CI runs)
-make eval-live   # the real provider that LLM_PROVIDER in .env names; spends tokens
+make eval          # mock LLM, offline (this is what CI runs)
+make eval-live     # the real provider that LLM_PROVIDER in .env names, plus the judge; spends tokens
+make compare-live  # both, then evals/results/comparison.md with a column per run
 ```
 
 ## Checklist
