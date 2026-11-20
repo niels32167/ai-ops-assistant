@@ -110,6 +110,7 @@ flowchart TB
 | 9 | Own tool registry; MCP as a later adapter | [ADR-0009](adr/0009-own-tool-registry-mcp-later.md) |
 | 10 | Search on sections, show the model whole runbooks | [ADR-0010](adr/0010-search-sections-show-whole-runbooks.md) |
 | 11 | Size the per-ticket limits from a measured loop | [ADR-0011](adr/0011-size-limits-from-measured-loops.md) |
+| 12 | Action-outcome ignores extra read-only steps | [ADR-0012](adr/0012-action-outcome-ignores-extra-reads.md) |
 
 ## Further reading
 - [Full architecture spec](reference/architecture-spec.md): interfaces, data model, error handling

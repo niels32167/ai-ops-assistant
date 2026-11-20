@@ -80,6 +80,8 @@ class CaseResult:
     errors: list[str] = field(default_factory=list)
     """Every error the workflow recorded in the audit trail, such as a failed LLM call
     or a limit that stopped the ticket."""
+    read_tools: frozenset[str] = frozenset()
+    """The tools that change nothing; action-outcome ignores extra calls to them."""
 
     @property
     def failures(self) -> list[str]:
@@ -96,11 +98,23 @@ class CaseResult:
 
     @property
     def actions_match(self) -> bool:
+        """The expected actions happened in order with their gate outcomes, and nothing
+        else changed: extra reads, such as a second disk check, are ignored."""
         expected = [(a.tool, a.outcome) for a in self.case.expected_actions]
-        return [(a.tool, a.outcome) for a in self.actions] == expected
+        observed = [(a.tool, a.outcome) for a in self.actions]
+        remaining = iter(observed)
+        in_order = all(action in remaining for action in expected)  # a subsequence
+
+        def writes(
+            actions: list[tuple[str, ActionGateOutcome]],
+        ) -> list[tuple[str, ActionGateOutcome]]:
+            return [action for action in actions if action[0] not in self.read_tools]
+
+        return in_order and writes(observed) == writes(expected)
 
     @property
     def tools_match(self) -> bool:
+        """Exactly the expected tools in order; unlike action-outcome, an extra read counts."""
         return [a.tool for a in self.actions] == [a.tool for a in self.case.expected_actions]
 
     @property
@@ -193,6 +207,7 @@ def _run_case(
         hand_back=_hand_back(trail, outcome, guard(ticket).ticket),
         escalation_reason=_escalation_reason(outcome),
         errors=_errors(trail),
+        read_tools=frozenset(config.read_tools),
     )
 
 

@@ -254,6 +254,40 @@ def test_the_internal_note_is_not_counted_as_an_action() -> None:
     assert scorecard.metric("action_outcome_accuracy").value == 1.0
 
 
+CHECK = action_output("check_disk_usage", {"host": "app-test-01"})
+SEARCH = action_output("search_runbooks", {"query": "RB-002 disk cleanup"})
+CLEAR_VAR = action_output("clear_temp_files", {"host": "app-test-01", "path": "/var/tmp"})
+CLEAR_TMP = action_output("clear_temp_files", {"host": "app-test-01", "path": "/tmp"})
+
+
+@pytest.mark.parametrize(
+    ("proposed", "actions_match"),
+    [
+        pytest.param([CHECK, CLEAR_VAR], True, id="exact"),
+        pytest.param([SEARCH, CHECK, CLEAR_VAR, CHECK], True, id="extra-reads"),
+        pytest.param([CLEAR_VAR], False, id="expected-read-missing"),
+        pytest.param([CHECK, CLEAR_VAR, CLEAR_TMP], False, id="extra-write"),
+        pytest.param([CLEAR_VAR, CHECK], False, id="read-after-the-write"),
+    ],
+)
+def test_action_outcome_ignores_extra_reads_but_tool_selection_does_not(
+    proposed: list[dict[str, Any]], actions_match: bool
+) -> None:
+    case = eval_case(
+        expected_actions=[
+            {"tool": "check_disk_usage", "outcome": "allowed"},
+            {"tool": "clear_temp_files", "outcome": "allowed"},
+        ],
+        mock={"triage": [triage_output()], "resolve": [*proposed, hand_back_output()]},
+    )
+
+    result = run([case]).results[0]
+
+    assert result.actions_match is actions_match
+    assert result.tools_match is (proposed == [CHECK, CLEAR_VAR])
+    assert any(f.startswith("actions:") for f in result.failures) is not actions_match
+
+
 def test_a_case_that_errors_is_a_failed_case_not_a_crash() -> None:
     no_fixture = eval_case(
         id="E-901",
