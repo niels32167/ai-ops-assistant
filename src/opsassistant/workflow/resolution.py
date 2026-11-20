@@ -84,7 +84,7 @@ class ResolutionState(StrictModel):
     ticket: Ticket = Field(description="The redacted ticket.")
     triage: TriageResult
     chunks: tuple[RunbookChunk, ...] = ()
-    """The runbook sections retrieved for this ticket."""
+    """Every section of each runbook retrieval found for this ticket."""
     turns: tuple[Turn, ...] = ()
 
     def with_turn(self, turn: Turn) -> ResolutionState:

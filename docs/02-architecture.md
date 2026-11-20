@@ -108,6 +108,7 @@ flowchart TB
 | 7 | The assistant works for analysts, not requesters | [ADR-0007](adr/0007-assistant-works-for-analysts.md) |
 | 8 | Hybrid retrieval with a local embedding model | [ADR-0008](adr/0008-hybrid-retrieval-local-embeddings.md) |
 | 9 | Own tool registry; MCP as a later adapter | [ADR-0009](adr/0009-own-tool-registry-mcp-later.md) |
+| 10 | Search on sections, show the model whole runbooks | [ADR-0010](adr/0010-search-sections-show-whole-runbooks.md) |
 
 ## Further reading
 - [Full architecture spec](reference/architecture-spec.md): interfaces, data model, error handling

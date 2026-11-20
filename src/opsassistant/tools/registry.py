@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from opsassistant.clock import Clock
 from opsassistant.guardrails.pii import redact
-from opsassistant.knowledge.retriever import KnowledgeBase
+from opsassistant.knowledge.retriever import KnowledgeBase, whole_runbooks
 from opsassistant.llm.interface import ToolSpec
 from opsassistant.models import (
     ActionTarget,
@@ -128,27 +128,29 @@ class SearchRunbooksArgs(ToolArgs):
 
 
 def _search_runbooks(args: SearchRunbooksArgs, ctx: ToolContext) -> ToolResult:
+    """Every section of each runbook among the top 3 hits; the hits carry their score."""
     hits = ctx.knowledge.search(args.query, k=3, systems=args.systems, tags=args.tags)
-    return ToolResult(
-        ok=True,
-        output={
-            "results": [
-                {
-                    "chunk_id": hit.chunk.chunk_id,
-                    "title": hit.chunk.title,
-                    "section": hit.chunk.section,
-                    "score": hit.score,
-                    "text": hit.chunk.text,
-                }
-                for hit in hits
-            ]
-        },
-    )
+    scores = {hit.chunk.chunk_id: hit.score for hit in hits}
+    results = []
+    for chunk in whole_runbooks(ctx.knowledge, hits):
+        result: dict[str, Any] = {
+            "chunk_id": chunk.chunk_id,
+            "title": chunk.title,
+            "section": chunk.section,
+            "text": chunk.text,
+        }
+        if chunk.chunk_id in scores:
+            result["score"] = scores[chunk.chunk_id]
+        results.append(result)
+    return ToolResult(ok=True, output={"results": results})
 
 
 SEARCH_RUNBOOKS = Tool(
     name="search_runbooks",
-    description="Search the runbooks; optional filters on systems and tags.",
+    description=(
+        "Search the runbooks; optional filters on systems and tags. Returns every "
+        "section of each runbook found, with a score on the sections that matched."
+    ),
     risk=RiskLevel.read,
     args_model=SearchRunbooksArgs,
     execute=_search_runbooks,

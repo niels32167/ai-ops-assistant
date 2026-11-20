@@ -49,6 +49,19 @@ def test_every_section_is_a_chunk_with_a_stable_id() -> None:
     assert {c.runbook_id for c in chunks} >= {f"RB-{n:03d}" for n in range(1, 11)}
 
 
+def test_a_whole_runbook_comes_back_in_the_order_of_its_file(retriever: Retriever) -> None:
+    assert [chunk.chunk_id for chunk in retriever.runbook("RB-002")] == [
+        "RB-002#when-to-use",
+        "RB-002#symptoms",
+        "RB-002#checks",
+        "RB-002#fix",
+        "RB-002#verify",
+        "RB-002#escalate-when",
+        "RB-002#notes",
+    ]
+    assert retriever.runbook("RB-999") == []
+
+
 def test_an_exact_identifier_finds_the_disk_runbook(retriever: Retriever) -> None:
     query = "DISK_USAGE_HIGH host=app-test-01 volume=/var usage=93%"
 

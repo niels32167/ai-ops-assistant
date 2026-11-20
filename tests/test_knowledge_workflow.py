@@ -44,6 +44,31 @@ def test_retrieved_runbook_sections_reach_the_model_and_the_audit_trail() -> Non
     assert "RB-002#checks" in outcome.internal_note
 
 
+def test_the_model_sees_every_section_of_each_runbook_retrieval_found() -> None:
+    found = runbook_chunk("RB-002", "when-to-use", "Disk usage above 85%.")
+    knowledge = StaticKnowledge(
+        [found],
+        unfound=[
+            runbook_chunk("RB-002", "checks", "Check current usage per volume."),
+            runbook_chunk("RB-002", "fix", "Clear /var/tmp."),
+            runbook_chunk("RB-009", "fix", "Reinstall the VPN client."),
+        ],
+    )
+    h = Harness(knowledge=knowledge)
+    h.llm.script("triage", triage_output())
+    h.llm.script("resolve", hand_back_output(cited_chunk_ids=["RB-002#fix"]))
+
+    h.assistant.process(make_ticket(id="T-2001"))
+
+    shown = h.llm_inputs("resolve")[0]
+    for text in ("Disk usage above 85%.", "Check current usage per volume.", "Clear /var/tmp."):
+        assert text in shown
+    assert "[RB-002#fix]" in shown
+    assert "Reinstall the VPN client." not in shown
+    [retrieval] = h.events(AuditStep.retrieval)
+    assert [r["chunk_id"] for r in retrieval.payload["results"]] == ["RB-002#when-to-use"]
+
+
 def test_the_model_can_search_runbooks_as_a_read_tool() -> None:
     chunk = runbook_chunk("RB-005", "fix", "Restart the print spooler.")
     h = Harness(knowledge=StaticKnowledge([chunk]))
@@ -58,3 +83,27 @@ def test_the_model_can_search_runbooks_as_a_read_tool() -> None:
 
     assert h.gate_decisions("search_runbooks")[0]["rule_id"] == "read_tools"
     assert "RB-005#fix" in h.llm_inputs("resolve")[1]
+
+
+def test_search_runbooks_returns_every_section_of_each_runbook_it_finds() -> None:
+    knowledge = StaticKnowledge(
+        [runbook_chunk("RB-005", "symptoms", "The print queue is stuck.")],
+        unfound=[runbook_chunk("RB-005", "fix", "Restart the print spooler.")],
+    )
+    h = Harness(knowledge=knowledge)
+    h.llm.script("triage", triage_output())
+    h.llm.script(
+        "resolve",
+        action_output("search_runbooks", {"query": "printer stuck"}),
+        hand_back_output(),
+    )
+
+    h.assistant.process(make_ticket(id="T-2001"))
+
+    [search] = [e for e in h.events(AuditStep.tool) if e.payload["tool"] == "search_runbooks"]
+    results = search.payload["result"]["output"]["results"]
+    assert [(r["chunk_id"], r["text"]) for r in results] == [
+        ("RB-005#symptoms", "The print queue is stuck."),
+        ("RB-005#fix", "Restart the print spooler."),
+    ]
+    assert [r.get("score") for r in results] == [1.0, None]  # only the match has a score

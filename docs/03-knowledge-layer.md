@@ -35,6 +35,7 @@ flowchart LR
 | Embeddings | Provider API · local model | **Small local model** | `make demo` stays offline; mock and real runs retrieve the same way |
 | Index | Managed vector DB · local | **Local (e.g. SQLite / Chroma)** | Runs offline; swappable later |
 | Chunking | Fixed tokens · by heading | **By heading** | Runbook sections are natural units |
+| What the model sees | Matched sections · whole runbooks | **Every section of each runbook in the top 3** | The matching sections (symptoms, when to use) rarely hold the checks and fix the model must follow ([ADR-0010](adr/0010-search-sections-show-whole-runbooks.md)) |
 
 ## Build it
 1. Define the runbook template → [`data/runbooks/_template.md`](../data/runbooks/_template.md)

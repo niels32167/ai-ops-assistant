@@ -21,7 +21,7 @@ from opsassistant.audit.trace import SYSTEM, Trace
 from opsassistant.clock import Clock
 from opsassistant.config import Limits
 from opsassistant.guardrails import guard
-from opsassistant.knowledge.retriever import KnowledgeBase
+from opsassistant.knowledge.retriever import KnowledgeBase, whole_runbooks
 from opsassistant.llm.interface import LLMAdapter, LLMCallError
 from opsassistant.models import (
     ApprovalRequest,
@@ -119,7 +119,7 @@ class Orchestrator:
                 run, "No runbook found for this ticket; the assistant never guesses."
             )
         state = ResolutionState(
-            ticket=ticket, triage=run.triage, chunks=tuple(hit.chunk for hit in hits)
+            ticket=ticket, triage=run.triage, chunks=tuple(whole_runbooks(deps.knowledge, hits))
         )
         return self._resolution_loop(run, state)
 
