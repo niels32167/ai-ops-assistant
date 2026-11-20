@@ -29,4 +29,17 @@ Costs and trade-offs:
 - More input tokens on every Resolution step call: up to 3 runbooks, roughly 1,000 tokens, repeated each turn. A `search_runbooks` result can add as much again, and every later turn re-sends it. Run 3 averaged 4,575 tokens per ticket against a limit of 20,000; a long loop with a search or two could add 8,000 to 12,000, so the next live runs must watch for "Token limit reached" errors.
 - An unrelated runbook with one section in the top 3 now comes in whole, which is more text to ignore.
 
+Measured on 2026-11-20, three live runs against run 3 (gpt-6-luna, 100 cases, same prompts):
+
+| Metric | Run 3 | Runs 4 to 6 (mean) |
+|---|---|---|
+| Escalation precision | 0.57 | 0.65 (0.65, 0.66, 0.65) |
+| Escalation recall | 0.95 | 1.00 in every run |
+| Cases escalated instead of handed back | 32 | 24, 23, 24 |
+| Action-outcome accuracy | 0.39 | 0.46 in every run |
+| Tokens per ticket | 4,575 | 5,095 |
+| Latency p50 | 7.7 s | 5.4 s |
+
+One ticket in 300 hit "Token limit reached" (20,676 of 20,000). The groundedness judge also rated more notes as grounded (0.23 to 0.67), but that judge is the answering model and is not yet checked against human labels.
+
 What would make us revisit this: runbooks growing much longer than a page, the token limit stopping tickets in live runs, or averaged live runs showing no gain in escalation precision over option 1.
