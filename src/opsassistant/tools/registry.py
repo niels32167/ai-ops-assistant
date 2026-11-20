@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from opsassistant.clock import Clock
 from opsassistant.guardrails.pii import redact
-from opsassistant.knowledge.retriever import KnowledgeBase, whole_runbooks
+from opsassistant.knowledge.retriever import KnowledgeBase, runbook_ids_in, whole_runbooks
 from opsassistant.llm.interface import ToolSpec
 from opsassistant.models import (
     ActionTarget,
@@ -129,7 +129,8 @@ class SearchRunbooksArgs(ToolArgs):
 
 def _search_runbooks(args: SearchRunbooksArgs, ctx: ToolContext) -> ToolResult:
     """Every section of each runbook among the top 3 hits. A section that matched has
-    its score; the others have none."""
+    its score; the others have none. A runbook the query names by ID comes first,
+    whatever the filters, so the model can follow one runbook's reference to another."""
     hits = ctx.knowledge.search(args.query, k=3, systems=args.systems, tags=args.tags)
     scores = {hit.chunk.chunk_id: hit.score for hit in hits}
     return ToolResult(
@@ -143,7 +144,7 @@ def _search_runbooks(args: SearchRunbooksArgs, ctx: ToolContext) -> ToolResult:
                     "score": scores.get(chunk.chunk_id),
                     "text": chunk.text,
                 }
-                for chunk in whole_runbooks(ctx.knowledge, hits)
+                for chunk in whole_runbooks(ctx.knowledge, hits, runbook_ids_in(args.query))
             ]
         },
     )
@@ -152,8 +153,9 @@ def _search_runbooks(args: SearchRunbooksArgs, ctx: ToolContext) -> ToolResult:
 SEARCH_RUNBOOKS = Tool(
     name="search_runbooks",
     description=(
-        "Search the runbooks; optional filters on systems and tags. Returns every "
-        "section of each runbook found; only the sections that matched have a score."
+        "Search the runbooks; optional filters on systems and tags. Name a runbook ID "
+        "such as RB-002 in the query to get that runbook first. Returns every section "
+        "of each runbook found; only the sections that matched have a score."
     ),
     risk=RiskLevel.read,
     args_model=SearchRunbooksArgs,

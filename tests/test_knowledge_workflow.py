@@ -139,3 +139,30 @@ def test_search_runbooks_returns_every_section_of_each_runbook_it_finds() -> Non
         ("RB-005#fix", "Restart the print spooler."),
     ]
     assert [r["score"] for r in results] == [1.0, None]  # only the match has a score
+
+
+def test_search_runbooks_returns_a_runbook_named_by_its_id_first() -> None:
+    knowledge = StaticKnowledge(
+        [runbook_chunk("RB-004", "fix", "If the disk is full, follow RB-002 first.")],
+        other_sections=[
+            runbook_chunk("RB-002", "checks", "Check current usage per volume."),
+            runbook_chunk("RB-002", "fix", "Clear allow-listed temp folders."),
+        ],
+    )
+    h = Harness(knowledge=knowledge)
+    h.llm.script("triage", triage_output())
+    h.llm.script(
+        "resolve",
+        action_output("search_runbooks", {"query": "RB-002 disk cleanup, not RB-999"}),
+        hand_back_output(),
+    )
+
+    h.assistant.process(make_ticket(id="T-2001"))
+
+    [search] = [e for e in h.events(AuditStep.tool) if e.payload["tool"] == "search_runbooks"]
+    results = search.payload["result"]["output"]["results"]
+    assert [(r["chunk_id"], r["score"]) for r in results] == [
+        ("RB-002#checks", None),  # named in the query; an unknown ID is skipped
+        ("RB-002#fix", None),
+        ("RB-004#fix", 1.0),
+    ]

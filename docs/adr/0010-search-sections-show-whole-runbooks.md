@@ -43,3 +43,5 @@ Measured on 2026-11-20, three live runs against run 3 (gpt-6-luna, 100 cases, sa
 One ticket in 300 hit "Token limit reached" (20,676 of 20,000). The groundedness judge also rated more notes as grounded (0.23 to 0.67), but that judge is the answering model and is not yet checked against human labels.
 
 What would make us revisit this: runbooks growing much longer than a page, the token limit stopping tickets in live runs, or averaged live runs showing no gain in escalation precision over option 1.
+
+Follow-up, 2026-11-20: runbooks refer to each other by ID (RB-004 says to follow RB-002 when the disk is full), but a search for "RB-002" found only RB-004, the runbook that mentions it. `search_runbooks` now returns any runbook its query names by ID first, whatever the filters, and then the runbooks of the top 3 hits. References are followed only when the model asks, so tickets that need no other runbook pay nothing for it.

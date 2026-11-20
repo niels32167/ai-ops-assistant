@@ -10,6 +10,7 @@ ranked by a weighted sum of both scores.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -49,13 +50,24 @@ class KnowledgeBase(Protocol):
         ...
 
 
-def whole_runbooks(knowledge: KnowledgeBase, hits: Sequence[ScoredChunk]) -> list[RunbookChunk]:
+_RUNBOOK_ID = re.compile(r"\bRB-\d{3}\b")
+
+
+def runbook_ids_in(text: str) -> list[str]:
+    """The runbook IDs a text names, such as "RB-002", in order and without repeats."""
+    return list(dict.fromkeys(_RUNBOOK_ID.findall(text)))
+
+
+def whole_runbooks(
+    knowledge: KnowledgeBase, hits: Sequence[ScoredChunk], named: Sequence[str] = ()
+) -> list[RunbookChunk]:
     """Every section of each runbook the hits come from, best hit's runbook first.
 
     A hit is often a runbook's "when to use" or "symptoms" section; the model needs the
     checks, the fix and the escalation criteria of the same runbook to follow it.
+    Runbooks named by ID come before the hits; an ID with no runbook adds nothing.
     """
-    runbook_ids = dict.fromkeys(hit.chunk.runbook_id for hit in hits)
+    runbook_ids = dict.fromkeys([*named, *(hit.chunk.runbook_id for hit in hits)])
     return [chunk for runbook_id in runbook_ids for chunk in knowledge.runbook_sections(runbook_id)]
 
 

@@ -20,10 +20,10 @@ Users or monitoring report that a web application returns errors or does not loa
 
 ## Checks (read-only)
 1. Check the nginx status on the host *(tool: `get_service_status`, risk: read)*
-2. Check disk usage, since a full disk stops nginx from writing logs *(tool: `check_disk_usage`, risk: read)*
+2. Check disk usage, since a nearly full disk stops nginx from writing logs *(tool: `check_disk_usage`, risk: read)*
 
 ## Fix
-1. If the disk is full, follow RB-002 first.
+1. If disk usage is above 85 % (the threshold of RB-002), follow RB-002 first and free space before the restart.
 2. Restart nginx *(tool: `restart_service`, risk: medium: allowed on non-prod, approval request on prod)*
 
 ## Verify
