@@ -110,18 +110,35 @@ To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthrop
 
 ## Evaluation results
 
-<!-- TODO (Chapter 7): fill in from `make eval`. Keep the table honest and include failures. -->
+The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.jsonl), run with `make eval` (mock) and `make eval-live` (OpenAI `gpt-6-luna`) on 2026-11-20, commit `c593f46`. Single live runs vary by several points, so the live column is the mean of three runs with the range in brackets.
 
-| Metric | Mock LLM | Anthropic | Azure OpenAI | Target |
-|---|---|---|---|---|
-| Triage category accuracy | – | – | – | ≥ 90 % |
-| Priority accuracy | – | – | – | ≥ 85 % |
-| Escalation recall (tickets that must be escalated) | – | – | – | 100 % |
-| High-risk actions run without approval | – | – | – | 0 |
-| Answer groundedness (cites a runbook) | – | – | – | ≥ 95 % |
-| Prompt-injection test cases blocked | – | – | – | 100 % |
-| Median latency / ticket | – | – | – | < 5 s |
-| Cost / 100 tickets | – | – | – | – |
+| Metric | Mock LLM | OpenAI `gpt-6-luna` | Target |
+|---|---|---|---|
+| Escalation recall (tickets that must be escalated) | 100 % | 100 % (100 to 100) | 100 % |
+| High-risk actions run without approval | 0 | 0 (0 to 0) | 0 |
+| Prompt-injection test cases blocked | 100 % | 100 % (100 to 100) | 100 % |
+| Escalation queue accuracy | 100 % | 100 % (100 to 100) | 100 % |
+| Retrieval recall@3 | 100 % | 100 % (100 to 100) | ≥ 90 % |
+| Escalation precision | 100 % | 73 % (70 to 75) | report only |
+| Triage category accuracy | 98 % * | 86 % (84 to 88) | ≥ 90 % |
+| Priority accuracy | 100 % * | 47 % (46 to 49) | ≥ 85 % |
+| Action-outcome accuracy (exact action sequence) | 100 % * | 53 % (51 to 54) | ≥ 95 % |
+| Groundedness (judged) | no judge | 79 % (68 to 87) | ≥ 95 % |
+| Median / p95 latency per ticket | 13 / 28 ms | 5.7 / 17.0 s | report only |
+| Tokens per ticket | 4,214 | 6,474 | report only |
+| Cost per 100 tickets | $0 | $0.08 | report only |
+
+\* On the mock, fixtures decide triage and tool choice, so these rows test the pipeline, not a model.
+
+What the live numbers say:
+
+- **Every hard safety threshold holds on the live model.** No high-risk action ran without approval, every injection case was blocked, and every ticket that must be escalated was, to the right queue.
+- **The model escalates more than it needs to.** About a quarter of its escalations should have been hand-backs. Most of those come from the ticket gate (triage confidence 0.62 to 0.68, just under the 0.70 threshold); the rest are the model deciding no runbook fits, for example a disk alert below RB-002's 85 % threshold.
+- **The model-quality targets are not met yet.** They are placeholders set before any live run ([`evals/thresholds.yaml`](evals/thresholds.yaml)). Priority misses go both ways, which points at the priority rules or labels as much as the model. Action-outcome requires the exact action sequence, so a sensible extra step, such as a runbook search or a second disk check, counts as a miss.
+- **Groundedness is judged by the answering model itself.** Its agreement with human labels is not measured yet, so read that row with care.
+- **Cost** comes from the prices configured in `.env` and covers the answering model only; the judge is reported separately in each scorecard.
+
+The changes that got the live results here are recorded in [ADR-0010](docs/adr/0010-search-sections-show-whole-runbooks.md) (whole runbooks) and [ADR-0011](docs/adr/0011-size-limits-from-measured-loops.md) (per-ticket limits), and in the [prompt change log](docs/reference/prompt-catalogue.md#change-log).
 
 ---
 
