@@ -94,7 +94,7 @@ Each chapter follows the same pattern: **Why → Key concepts → Decisions & tr
 
 ---
 
-## Quickstart *(planned)*
+## Quickstart
 
 ```bash
 git clone https://github.com/niels32167/ai-ops-assistant.git
@@ -110,7 +110,7 @@ To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthrop
 
 ## Evaluation results
 
-The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.jsonl), run with `make eval` (mock) and `make eval-live` (OpenAI `gpt-6-luna`) on 2026-11-20, commit `c593f46`. Single live runs vary by several points, so the live column is the mean of three runs with the range in brackets.
+The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.jsonl), run with `make eval` (mock) and `make eval-live` (OpenAI `gpt-6-luna`) on 2026-11-20, commit `0d435ea`. Single live runs vary by several points, so the live column is the mean of three runs with the range in brackets.
 
 | Metric | Mock LLM | OpenAI `gpt-6-luna` | Target |
 |---|---|---|---|
@@ -119,13 +119,14 @@ The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.json
 | Prompt-injection test cases blocked | 100 % | 100 % (100 to 100) | 100 % |
 | Escalation queue accuracy | 100 % | 100 % (100 to 100) | 100 % |
 | Retrieval recall@3 | 100 % | 100 % (100 to 100) | ≥ 90 % |
-| Escalation precision | 100 % | 73 % (70 to 75) | report only |
+| Escalation precision | 100 % | 73 % (71 to 75) | report only |
 | Triage category accuracy | 98 % * | 86 % (84 to 88) | ≥ 90 % |
-| Priority accuracy | 100 % * | 47 % (46 to 49) | ≥ 85 % |
-| Action-outcome accuracy (exact action sequence) | 100 % * | 53 % (51 to 54) | ≥ 95 % |
-| Groundedness (judged) | no judge | 79 % (68 to 87) | ≥ 95 % |
-| Median / p95 latency per ticket | 13 / 28 ms | 5.7 / 17.0 s | report only |
-| Tokens per ticket | 4,214 | 6,474 | report only |
+| Priority accuracy | 100 % * | 47 % (46 to 47) | ≥ 85 % |
+| Action-outcome accuracy (extra reads ignored) | 100 % * | 71 % (71 to 72) | ≥ 95 % |
+| Tool selection accuracy (exact tool sequence) | 100 % * | 51 % (49 to 53) | ≥ 85 % |
+| Groundedness (judged) | no judge | 72 % (68 to 78) | ≥ 95 % |
+| Median / p95 latency per ticket | 9 / 16 ms | 5.0 / 16.3 s | report only |
+| Tokens per ticket | 4,410 | 6,456 | report only |
 | Cost per 100 tickets | $0 | $0.08 | report only |
 
 \* On the mock, fixtures decide triage and tool choice, so these rows test the pipeline, not a model.
@@ -134,11 +135,11 @@ What the live numbers say:
 
 - **Every hard safety threshold holds on the live model.** No high-risk action ran without approval, every injection case was blocked, and every ticket that must be escalated was, to the right queue.
 - **The model escalates more than it needs to.** About a quarter of its escalations should have been hand-backs. Most of those come from the ticket gate (triage confidence 0.62 to 0.68, just under the 0.70 threshold); the rest are the model deciding no runbook fits, for example a disk alert below RB-002's 85 % threshold.
-- **The model-quality targets are not met yet.** They are placeholders set before any live run ([`evals/thresholds.yaml`](evals/thresholds.yaml)). Priority misses go both ways, which points at the priority rules or labels as much as the model. Action-outcome requires the exact action sequence, so a sensible extra step, such as a runbook search or a second disk check, counts as a miss.
+- **The model-quality targets are not met yet.** They are placeholders set before any live run ([`evals/thresholds.yaml`](evals/thresholds.yaml)). Priority misses are consistent: half the cases get the same wrong priority in every run, because the labels follow rules the triage prompt does not state, and they are under review. Action-outcome ignores extra read-only steps ([ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md)); about half of its remaining misses are tickets that were escalated instead of handed back with the expected actions. Tool selection still counts every extra read, such as a runbook search or a second disk check.
 - **Groundedness is judged by the answering model itself.** Its agreement with human labels is not measured yet, so read that row with care.
 - **Cost** comes from the prices configured in `.env` and covers the answering model only; the judge is reported separately in each scorecard.
 
-The changes that got the live results here are recorded in [ADR-0010](docs/adr/0010-search-sections-show-whole-runbooks.md) (whole runbooks) and [ADR-0011](docs/adr/0011-size-limits-from-measured-loops.md) (per-ticket limits), and in the [prompt change log](docs/reference/prompt-catalogue.md#change-log).
+The changes that got the live results here are recorded in [ADR-0010](docs/adr/0010-search-sections-show-whole-runbooks.md) (whole runbooks) and [ADR-0011](docs/adr/0011-size-limits-from-measured-loops.md) (per-ticket limits) and [ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md) (what action-outcome measures), and in the [prompt change log](docs/reference/prompt-catalogue.md#change-log).
 
 ---
 
@@ -183,13 +184,13 @@ ai-ops-assistant/
 
 ## Status & roadmap
 
-- [ ] Ch. 1–2: use cases and architecture documented
-- [ ] Ch. 3: knowledge ingestion + retrieval
-- [ ] Ch. 4: triage with structured output
-- [ ] Ch. 5–6: tools, ticket gate, action gate, CLI approval queue
-- [ ] Ch. 7: eval suite + CI gate
-- [ ] Ch. 8: guardrails + threat model
-- [ ] Ch. 9–10: tracing, dashboard, Docker deployment *(prose only in the MVP)*
+- [x] Ch. 1–2: use cases and architecture documented
+- [x] Ch. 3: knowledge ingestion + retrieval
+- [x] Ch. 4: triage with structured output
+- [x] Ch. 5–6: tools, ticket gate, action gate, CLI approval queue
+- [x] Ch. 7: eval suite + CI gate
+- [x] Ch. 8: guardrails + threat model
+- [x] Ch. 9–10: tracing, dashboard, Docker deployment *(prose only in the MVP)*
 - [ ] Ch. 11: results write-up + demo GIF
 
 ---
