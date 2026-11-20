@@ -20,7 +20,7 @@ Monitoring raises "disk usage above 85 %" for an application server.
 
 ## Checks (read-only)
 1. Check current usage per volume *(tool: `check_disk_usage`, risk: read)*
-2. Identify the largest directories. Usual suspects: temp folders, old log files.
+2. Identify the largest directories. The same check lists the allow-listed temp folders with their sizes, largest first; those are the usual suspects. Old log files are the other usual suspect; a person looks at them only if usage is still high after the temp folders are cleared (no tool, human step).
 
 ## Fix
 1. Clear allow-listed temp folders *(tool: `clear_temp_files`, risk: medium: allowed on non-prod, approval request on prod)*

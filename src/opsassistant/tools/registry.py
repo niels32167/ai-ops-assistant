@@ -249,15 +249,30 @@ def _check_disk_usage(args: CheckDiskUsageArgs, ctx: ToolContext) -> ToolResult:
     if failure := _unreachable(args.host, ctx):
         return failure
     host = ctx.estate.state.hosts[args.host]
+    folders = sorted(host.temp_files.items(), key=lambda item: item[1].size_mb, reverse=True)
     return ToolResult(
         ok=True,
-        output={"host": host.name, "env": host.env, "disk_used_percent": host.disk_used_percent},
+        output={
+            "host": host.name,
+            "env": host.env,
+            "disk_size_mb": host.disk_size_mb,
+            "disk_used_percent": host.disk_used_percent,
+            # The largest directories RB-002 asks about, as far as the assistant may act
+            # on them: the temp folders clear_temp_files is allowed to empty.
+            "temp_folders": [
+                {"path": path, "files": temp.count, "size_mb": temp.size_mb}
+                for path, temp in folders
+            ],
+        },
     )
 
 
 CHECK_DISK_USAGE = Tool(
     name="check_disk_usage",
-    description="Read how full the disk on a host is.",
+    description=(
+        "Read how full the disk on a host is, with the size of each temp folder that "
+        "clear_temp_files may empty, largest first."
+    ),
     risk=RiskLevel.read,
     args_model=CheckDiskUsageArgs,
     execute=_check_disk_usage,

@@ -157,6 +157,22 @@ def test_clear_temp_files_on_a_test_host_frees_disk_space() -> None:
     assert host.temp_files["/var/tmp"].size_mb == 0
 
 
+def test_check_disk_usage_shows_the_size_of_each_temp_folder_largest_first() -> None:
+    h = run_one_action("check_disk_usage", {"host": "app-test-01"})
+
+    [check] = [e for e in h.events(AuditStep.tool) if e.payload["tool"] == "check_disk_usage"]
+    assert check.payload["result"]["output"] == {
+        "host": "app-test-01",
+        "env": "test",
+        "disk_size_mb": 50_000,
+        "disk_used_percent": 93,
+        "temp_folders": [  # the folders clear_temp_files may empty
+            {"path": "/var/tmp", "files": 2_048, "size_mb": 6_000},
+            {"path": "/tmp", "files": 310, "size_mb": 1_200},
+        ],
+    }
+
+
 def test_clear_temp_files_outside_the_allow_list_is_a_tool_error() -> None:
     h = run_one_action("clear_temp_files", {"host": "app-test-01", "path": "/etc"})
 
