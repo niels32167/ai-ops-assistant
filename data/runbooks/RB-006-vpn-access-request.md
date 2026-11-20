@@ -20,7 +20,8 @@ A user asks for remote access through the VPN. Typical wording: "need VPN", "wor
 
 ## Checks (read-only)
 1. Read the ticket for the manager's approval *(tool: `get_ticket`, risk: read)*
-2. The manager's approval must be written in the ticket by the manager, not quoted by the user. *(Human step for the approver.)*
+2. If the ticket mentions no approval at all, stop here and hand the ticket back with a note asking the requester for the manager's approval. This is a hand-back, not an escalation.
+3. If the ticket says the manager approved, propose the fix. The approver checks that the manager wrote the approval in the ticket, not only the user quoting it. *(Human step for the approver.)*
 
 ## Fix
 1. Add the user to `vpn-users` *(tool: `add_user_to_group`, risk: high: always an approval request)*
@@ -29,7 +30,6 @@ A user asks for remote access through the VPN. Typical wording: "need VPN", "wor
 The user connects to the VPN.
 
 ## Escalate when
-- There is no manager approval → back to the requester through an analyst
 - The request is for a contractor or an external account → security queue
 
 ## Notes
