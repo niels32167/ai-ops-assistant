@@ -18,6 +18,7 @@ Format: a lightweight version of [MADR](https://adr.github.io/madr/), see [`temp
 | [0008](0008-hybrid-retrieval-local-embeddings.md) | Hybrid retrieval from the start, with a local embedding model | Proposed |
 | [0009](0009-own-tool-registry-mcp-later.md) | Tools live in our own registry; MCP is a later adapter | Proposed |
 | [0010](0010-search-sections-show-whole-runbooks.md) | Search on sections, show the model whole runbooks | Proposed |
+| [0011](0011-size-limits-from-measured-loops.md) | Size the per-ticket limits from a measured loop | Proposed |
 
 Vocabulary used in these records (escalation, approval request, ticket gate, …) is defined in the project glossary, [`CONTEXT.md`](../../../CONTEXT.md).
 

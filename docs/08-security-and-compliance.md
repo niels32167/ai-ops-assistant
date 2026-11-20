@@ -16,7 +16,7 @@ An AI that reads tickets and can act on systems is an attractive target. A ticke
 | Sensitive information disclosure | Model echoes a password from a ticket | PII/secret redaction before the LLM; output scanning; public replies always need approval | `guardrails/pii.py` |
 | Excessive agency | Model calls a destructive tool | Narrow tools, risk levels, approval requests, approver ≠ requester | `tools/`, `config/policy.yaml` |
 | Improper output handling | Model output used directly in a command | Schema validation + allow-lists | `models.py`, `tools/registry.py` |
-| Unbounded consumption | Retry loops burn the API budget | Max steps, max tokens, cost limits per ticket → escalation | `workflow/orchestrator.py` |
+| Unbounded consumption | Retry loops burn the API budget | Max steps, max tokens, cost limits per ticket → escalation ([ADR-0011](adr/0011-size-limits-from-measured-loops.md)) | `workflow/orchestrator.py` |
 
 Full analysis: [`docs/reference/threat-model.md`](reference/threat-model.md)
 

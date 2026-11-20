@@ -189,3 +189,12 @@ def test_every_llm_call_records_usage_latency_and_cost() -> None:
         assert usage["output_tokens"] > 0
         assert usage["cost_usd"] > 0
         assert event.payload["latency_ms"] >= 0
+
+
+def test_the_default_limits_fit_a_full_runbook_loop() -> None:
+    """Sized from a live trace (ADR-0011): a web-service ticket that frees disk space
+    first takes about 10 Resolution step turns and about 38,000 tokens."""
+    limits = Limits()
+
+    assert (limits.max_steps, limits.max_tokens_per_ticket) == (12, 50_000)
+    assert limits.max_cost_per_ticket == 0.05

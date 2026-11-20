@@ -23,7 +23,7 @@ Users or monitoring report that a web application returns errors or does not loa
 2. Check disk usage, since a nearly full disk stops nginx from writing logs *(tool: `check_disk_usage`, risk: read)*
 
 ## Fix
-1. If disk usage is above 85 % (the threshold of RB-002), follow RB-002 first and free space before the restart.
+1. If disk usage is above 85 % (the threshold of RB-002), clear the temp folders as RB-002 describes first. Then go on with the restart, even if usage is still above RB-002's 75 % target; the note tells the analyst what of RB-002 is left.
 2. Restart nginx *(tool: `restart_service`, risk: medium: allowed on non-prod, approval request on prod)*
 
 ## Verify

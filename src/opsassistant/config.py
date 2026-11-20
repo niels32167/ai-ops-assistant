@@ -23,11 +23,15 @@ def load_policy(path: Path, environ: Mapping[str, str] | None = None) -> PolicyC
 
 @dataclass(frozen=True)
 class Limits:
-    """Hard limits per ticket. Exceeding one stops the ticket and escalates it."""
+    """Hard limits per ticket. Exceeding one stops the ticket and escalates it.
 
-    max_steps: int = 8
-    """Resolution step turns."""
-    max_tokens_per_ticket: int = 20_000
+    The defaults are sized from a live trace (ADR-0011): following two runbooks, such
+    as RB-004 with RB-002 first, takes about 10 turns and 38,000 tokens.
+    """
+
+    max_steps: int = 12
+    """Resolution step turns, the final hand-back or escalation included."""
+    max_tokens_per_ticket: int = 50_000
     max_cost_per_ticket: float = 0.05
     """In US dollars."""
 

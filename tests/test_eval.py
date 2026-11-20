@@ -23,6 +23,7 @@ from scenario import (
 )
 
 from opsassistant.cli import main
+from opsassistant.config import Limits
 from opsassistant.evals import evaluate
 from opsassistant.evals.config import EvalConfig, load_eval_config
 from opsassistant.evals.dataset import SLICES, EvalCase, load_dataset
@@ -366,12 +367,13 @@ def test_a_triage_call_that_fails_leaves_no_triage_and_records_the_error() -> No
 
 
 def test_a_limit_that_stops_the_ticket_is_recorded_as_the_error() -> None:
-    looping = [action_output("get_ticket", {"ticket_id": "E-900"})] * 8
+    steps = Limits().max_steps  # the eval runs with the default limits
+    looping = [action_output("get_ticket", {"ticket_id": "E-900"})] * steps
     case = eval_case(mock={"triage": [triage_output()], "resolve": looping})
 
     result = run([case]).results[0]
 
-    assert result.errors == ["Step limit reached: 8 Resolution step turns."]
+    assert result.errors == [f"Step limit reached: {steps} Resolution step turns."]
     assert result.escalation_reason == result.errors[0]
 
 
