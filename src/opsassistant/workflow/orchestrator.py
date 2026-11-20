@@ -110,17 +110,19 @@ class Orchestrator:
             return self._finish(run, TicketOutcomeKind.escalation, note, gate_decision.queue)
 
         hits = deps.knowledge.search(retrieval_query(ticket), k=3)
+        sections = tuple(whole_runbooks(deps.knowledge, hits))
         run.trace.record(
             AuditStep.retrieval,
-            {"results": [{"chunk_id": hit.chunk.chunk_id, "score": hit.score} for hit in hits]},
+            {
+                "results": [{"chunk_id": hit.chunk.chunk_id, "score": hit.score} for hit in hits],
+                "shown": [section.chunk_id for section in sections],
+            },
         )
         if not hits:
             return self._escalate(
                 run, "No runbook found for this ticket; the assistant never guesses."
             )
-        state = ResolutionState(
-            ticket=ticket, triage=run.triage, chunks=tuple(whole_runbooks(deps.knowledge, hits))
-        )
+        state = ResolutionState(ticket=ticket, triage=run.triage, chunks=sections)
         return self._resolution_loop(run, state)
 
     # Answering an approval request. The caller has checked who may answer.

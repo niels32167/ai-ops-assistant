@@ -48,7 +48,7 @@ def test_the_model_sees_every_section_of_each_runbook_retrieval_found() -> None:
     found = runbook_chunk("RB-002", "when-to-use", "Disk usage above 85%.")
     knowledge = StaticKnowledge(
         [found],
-        unfound=[
+        other_sections=[
             runbook_chunk("RB-002", "checks", "Check current usage per volume."),
             runbook_chunk("RB-002", "fix", "Clear /var/tmp."),
             runbook_chunk("RB-009", "fix", "Reinstall the VPN client."),
@@ -67,6 +67,38 @@ def test_the_model_sees_every_section_of_each_runbook_retrieval_found() -> None:
     assert "Reinstall the VPN client." not in shown
     [retrieval] = h.events(AuditStep.retrieval)
     assert [r["chunk_id"] for r in retrieval.payload["results"]] == ["RB-002#when-to-use"]
+
+
+def test_runbooks_come_best_first_and_the_trail_records_every_section_shown() -> None:
+    knowledge = StaticKnowledge(
+        [
+            runbook_chunk("RB-004", "symptoms", "The web shop is down."),
+            runbook_chunk("RB-002", "when-to-use", "Disk usage above 85%."),
+            runbook_chunk("RB-004", "when-to-use", "nginx does not answer."),
+        ],
+        other_sections=[
+            runbook_chunk("RB-002", "fix", "Clear /var/tmp."),
+            runbook_chunk("RB-004", "fix", "Restart nginx once."),
+        ],
+    )
+    h = Harness(knowledge=knowledge)
+    h.llm.script("triage", triage_output())
+    h.llm.script("resolve", hand_back_output())
+
+    h.assistant.process(make_ticket(id="T-2001"))
+
+    shown = [
+        "RB-004#symptoms",
+        "RB-004#when-to-use",
+        "RB-004#fix",
+        "RB-002#when-to-use",
+        "RB-002#fix",
+    ]
+    [retrieval] = h.events(AuditStep.retrieval)
+    assert retrieval.payload["shown"] == shown
+    model_input = h.llm_inputs("resolve")[0]
+    positions = [model_input.index(f"[{chunk_id}]") for chunk_id in shown]
+    assert positions == sorted(positions)
 
 
 def test_the_model_can_search_runbooks_as_a_read_tool() -> None:
@@ -88,7 +120,7 @@ def test_the_model_can_search_runbooks_as_a_read_tool() -> None:
 def test_search_runbooks_returns_every_section_of_each_runbook_it_finds() -> None:
     knowledge = StaticKnowledge(
         [runbook_chunk("RB-005", "symptoms", "The print queue is stuck.")],
-        unfound=[runbook_chunk("RB-005", "fix", "Restart the print spooler.")],
+        other_sections=[runbook_chunk("RB-005", "fix", "Restart the print spooler.")],
     )
     h = Harness(knowledge=knowledge)
     h.llm.script("triage", triage_output())
@@ -106,4 +138,4 @@ def test_search_runbooks_returns_every_section_of_each_runbook_it_finds() -> Non
         ("RB-005#symptoms", "The print queue is stuck."),
         ("RB-005#fix", "Restart the print spooler."),
     ]
-    assert [r.get("score") for r in results] == [1.0, None]  # only the match has a score
+    assert [r["score"] for r in results] == [1.0, None]  # only the match has a score

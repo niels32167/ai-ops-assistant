@@ -50,7 +50,7 @@ def test_every_section_is_a_chunk_with_a_stable_id() -> None:
 
 
 def test_a_whole_runbook_comes_back_in_the_order_of_its_file(retriever: Retriever) -> None:
-    assert [chunk.chunk_id for chunk in retriever.runbook("RB-002")] == [
+    assert [chunk.chunk_id for chunk in retriever.runbook_sections("RB-002")] == [
         "RB-002#when-to-use",
         "RB-002#symptoms",
         "RB-002#checks",
@@ -59,7 +59,7 @@ def test_a_whole_runbook_comes_back_in_the_order_of_its_file(retriever: Retrieve
         "RB-002#escalate-when",
         "RB-002#notes",
     ]
-    assert retriever.runbook("RB-999") == []
+    assert retriever.runbook_sections("RB-999") == []
 
 
 def test_an_exact_identifier_finds_the_disk_runbook(retriever: Retriever) -> None:

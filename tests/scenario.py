@@ -142,12 +142,14 @@ class StaticKnowledge:
     """A knowledge base that finds the same chunks for every query.
 
     Retrieval quality is tested separately; scenario tests only need a known result.
-    The unfound chunks are never search results, but belong to their runbooks.
+    The other sections are never search results, but belong to their runbooks.
     """
 
-    def __init__(self, chunks: list[RunbookChunk], unfound: Sequence[RunbookChunk] = ()) -> None:
+    def __init__(
+        self, chunks: list[RunbookChunk], other_sections: Sequence[RunbookChunk] = ()
+    ) -> None:
         self._chunks = chunks
-        self._unfound = list(unfound)
+        self._other_sections = list(other_sections)
 
     def search(
         self,
@@ -162,8 +164,9 @@ class StaticKnowledge:
             if matches_filters(chunk, systems, tags)
         ][:k]
 
-    def runbook(self, runbook_id: str) -> list[RunbookChunk]:
-        return [c for c in [*self._chunks, *self._unfound] if c.runbook_id == runbook_id]
+    def runbook_sections(self, runbook_id: str) -> list[RunbookChunk]:
+        every = [*self._chunks, *self._other_sections]
+        return [chunk for chunk in every if chunk.runbook_id == runbook_id]
 
 
 DEFAULT_KNOWLEDGE = StaticKnowledge(

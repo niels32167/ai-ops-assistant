@@ -128,28 +128,32 @@ class SearchRunbooksArgs(ToolArgs):
 
 
 def _search_runbooks(args: SearchRunbooksArgs, ctx: ToolContext) -> ToolResult:
-    """Every section of each runbook among the top 3 hits; the hits carry their score."""
+    """Every section of each runbook among the top 3 hits. A section that matched has
+    its score; the others have none."""
     hits = ctx.knowledge.search(args.query, k=3, systems=args.systems, tags=args.tags)
     scores = {hit.chunk.chunk_id: hit.score for hit in hits}
-    results = []
-    for chunk in whole_runbooks(ctx.knowledge, hits):
-        result: dict[str, Any] = {
-            "chunk_id": chunk.chunk_id,
-            "title": chunk.title,
-            "section": chunk.section,
-            "text": chunk.text,
-        }
-        if chunk.chunk_id in scores:
-            result["score"] = scores[chunk.chunk_id]
-        results.append(result)
-    return ToolResult(ok=True, output={"results": results})
+    return ToolResult(
+        ok=True,
+        output={
+            "results": [
+                {
+                    "chunk_id": chunk.chunk_id,
+                    "title": chunk.title,
+                    "section": chunk.section,
+                    "score": scores.get(chunk.chunk_id),
+                    "text": chunk.text,
+                }
+                for chunk in whole_runbooks(ctx.knowledge, hits)
+            ]
+        },
+    )
 
 
 SEARCH_RUNBOOKS = Tool(
     name="search_runbooks",
     description=(
         "Search the runbooks; optional filters on systems and tags. Returns every "
-        "section of each runbook found, with a score on the sections that matched."
+        "section of each runbook found; only the sections that matched have a score."
     ),
     risk=RiskLevel.read,
     args_model=SearchRunbooksArgs,

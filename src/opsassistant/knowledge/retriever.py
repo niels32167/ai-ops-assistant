@@ -44,7 +44,7 @@ class KnowledgeBase(Protocol):
         """The k most relevant chunks, best first. Empty when nothing is relevant."""
         ...
 
-    def runbook(self, runbook_id: str) -> list[RunbookChunk]:
+    def runbook_sections(self, runbook_id: str) -> list[RunbookChunk]:
         """Every section of a runbook, in the order of its file. Empty if there is none."""
         ...
 
@@ -56,7 +56,7 @@ def whole_runbooks(knowledge: KnowledgeBase, hits: Sequence[ScoredChunk]) -> lis
     checks, the fix and the escalation criteria of the same runbook to follow it.
     """
     runbook_ids = dict.fromkeys(hit.chunk.runbook_id for hit in hits)
-    return [chunk for runbook_id in runbook_ids for chunk in knowledge.runbook(runbook_id)]
+    return [chunk for runbook_id in runbook_ids for chunk in knowledge.runbook_sections(runbook_id)]
 
 
 def matches_filters(
@@ -106,5 +106,6 @@ class Retriever:
         hits.sort(key=lambda hit: hit.score, reverse=True)
         return hits[:k]
 
-    def runbook(self, runbook_id: str) -> list[RunbookChunk]:
+    def runbook_sections(self, runbook_id: str) -> list[RunbookChunk]:
+        # Ingestion keeps each runbook's sections in file order, and the index keeps them.
         return [chunk for chunk in self._index.chunks if chunk.runbook_id == runbook_id]

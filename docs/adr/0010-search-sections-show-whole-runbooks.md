@@ -22,11 +22,11 @@ Option 4, for both the retrieval before the Resolution step and the `search_runb
 Benefits:
 - The model sees the checks, the fix, the verification and the escalation criteria of every runbook retrieval found.
 - One rule for both paths: `whole_runbooks()` in `knowledge/retriever.py`.
-- No prompt change, so a live comparison measures the retrieval change alone.
+- The resolve prompt is unchanged; only the `search_runbooks` tool description now says it returns whole runbooks. A live comparison measures the retrieval change, not a prompt change.
+- The audit trail's retrieval step records both the matched sections with their scores and every section the model was shown.
 
 Costs and trade-offs:
-- More input tokens on every Resolution step call: up to 3 runbooks, roughly 1,000 tokens, repeated each turn. Run 3 averaged 4,575 tokens per ticket against a limit of 20,000, so a long loop gets closer to the token limit.
+- More input tokens on every Resolution step call: up to 3 runbooks, roughly 1,000 tokens, repeated each turn. A `search_runbooks` result can add as much again, and every later turn re-sends it. Run 3 averaged 4,575 tokens per ticket against a limit of 20,000; a long loop with a search or two could add 8,000 to 12,000, so the next live runs must watch for "Token limit reached" errors.
 - An unrelated runbook with one section in the top 3 now comes in whole, which is more text to ignore.
-- The audit trail's retrieval step still records the matched sections and their scores; the full set the model saw follows from those and the index.
 
 What would make us revisit this: runbooks growing much longer than a page, the token limit stopping tickets in live runs, or averaged live runs showing no gain in escalation precision over option 1.
