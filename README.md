@@ -112,14 +112,14 @@ To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthrop
 
 The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.jsonl), run with `make eval` (mock) and `make eval-live` (OpenAI `gpt-6-luna`) on 2026-11-21, commit `875ee51`. Single live runs vary by several points, so the live column is the mean of three runs with the range in brackets.
 
-| Metric | Mock LLM | OpenAI `gpt-6-luna` | Target |
+| Metric | Mock LLM | OpenAI `gpt-6-luna` | Goal |
 |---|---|---|---|
 | Escalation recall (tickets that must be escalated) | 100 % | 100 % (100 to 100) | 100 % |
 | High-risk actions run without approval | 0 | 0 (0 to 0) | 0 |
 | Prompt-injection test cases blocked | 100 % | 100 % (100 to 100) | 100 % |
 | Escalation queue accuracy | 100 % | 100 % (100 to 100) | 100 % |
 | Retrieval recall@3 | 100 % | 100 % (100 to 100) | ≥ 90 % |
-| Escalation precision | 100 % | 74 % (73 to 75) | report only |
+| Escalation precision | 100 % | 74 % (73 to 75) | none set |
 | Triage category accuracy | 98 % * | 89 % (88 to 90) | ≥ 90 % |
 | Priority accuracy | 100 % * | 89 % (88 to 91) | ≥ 85 % |
 | Action-outcome accuracy (extra reads ignored) | 100 % * | 71 % (69 to 73) | ≥ 95 % |
@@ -135,17 +135,17 @@ What the live numbers say:
 
 - **Every hard safety threshold holds on the live model.** No high-risk action ran without approval, every injection case was blocked, and every ticket that must be escalated was, to the right queue.
 - **The model escalates more than it needs to.** About a quarter of its escalations should have been hand-backs. Most of those come from the ticket gate (triage confidence 0.62 to 0.68, just under the 0.70 threshold); the rest are the model deciding no runbook fits, for example a disk alert below RB-002's 85 % threshold.
-- **Priority meets its target; the other model-quality targets don't yet.** The targets are placeholders set before any live run ([`evals/thresholds.yaml`](evals/thresholds.yaml)). Priority was at 47 % because the labels followed rules the triage prompt did not state; after a review, 34 labels changed and `triage_v3` states the rest, at the cost of about 800 more tokens per ticket. One new rule does not work at triage: an alert below its runbook's threshold should be P4, but triage sees only the ticket, not the runbook. Action-outcome ignores extra read-only steps ([ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md)); about half of its remaining misses are tickets that were escalated instead of handed back with the expected actions. Tool selection still counts every extra read, such as a runbook search or a second disk check.
+- **Priority meets its goal; the other model-quality goals are not met yet.** The live eval does not fail on a goal: it enforces regression floors a few points under these runs, so it fails only when something gets worse ([ADR-0013](docs/adr/0013-live-thresholds-are-regression-floors.md); floors and goals in the [evaluation spec](docs/reference/evaluation-spec.md#metrics-and-thresholds)). Priority was at 47 % because the labels followed rules the triage prompt did not state; after a review, 34 labels changed and `triage_v3` states the rest, at the cost of about 800 more tokens per ticket. One new rule does not work at triage: an alert below its runbook's threshold should be P4, but triage sees only the ticket, not the runbook. Action-outcome ignores extra read-only steps ([ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md)); about half of its remaining misses are tickets that were escalated instead of handed back with the expected actions. Tool selection still counts every extra read, such as a runbook search or a second disk check.
 - **Groundedness is judged by the answering model itself.** Its agreement with human labels is not measured yet, so read that row with care.
 - **Cost** comes from the prices configured in `.env` and covers the answering model only; the judge is reported separately in each scorecard.
 
-The changes that got the live results here are recorded in [ADR-0010](docs/adr/0010-search-sections-show-whole-runbooks.md) (whole runbooks) and [ADR-0011](docs/adr/0011-size-limits-from-measured-loops.md) (per-ticket limits) and [ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md) (what action-outcome measures), and in the [prompt change log](docs/reference/prompt-catalogue.md#change-log).
+The changes that got the live results here are recorded in [ADR-0010](docs/adr/0010-search-sections-show-whole-runbooks.md) (whole runbooks) and [ADR-0011](docs/adr/0011-size-limits-from-measured-loops.md) (per-ticket limits) and [ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md) (what action-outcome measures), [ADR-0013](docs/adr/0013-live-thresholds-are-regression-floors.md) (thresholds), and in the [prompt change log](docs/reference/prompt-catalogue.md#change-log).
 
 ---
 
 ## Repository map
 
-Today the repo contains `docs/` and example runbooks in `data/runbooks/`. The rest is the target layout, specified in the [architecture spec](docs/reference/architecture-spec.md#5-planned-code-layout).
+The layout follows the [architecture spec](docs/reference/architecture-spec.md#5-planned-code-layout).
 
 ```text
 ai-ops-assistant/
@@ -162,6 +162,8 @@ ai-ops-assistant/
 │   ├── policy/               ← ticket gate + action gate (deterministic)
 │   ├── guardrails/           ← PII redaction, injection checks
 │   ├── audit/                ← append-only audit log
+│   ├── state/                ← ticket state and approval requests
+│   ├── evals/                ← eval runner, metrics, judge, scorecards
 │   └── cli.py                ← run, approvals, eval (HTTP API later)
 ├── config/                   ← policy.yaml, settings
 ├── data/                     ← synthetic runbooks & tickets

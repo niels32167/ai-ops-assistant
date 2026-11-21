@@ -205,7 +205,7 @@ def score(
             name=name,
             value=value,
             detail=detail,
-            threshold=config.thresholds.get(name),
+            threshold=config.threshold(name, provider),
             enforced=config.enforced(name, provider),
         )
         for name, (value, detail) in _values(results).items()

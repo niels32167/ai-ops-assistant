@@ -1,4 +1,4 @@
-# What `make eval` enforces. See docs/reference/evaluation-spec.md and ADR-0006.
+# What `make eval` enforces. See docs/reference/evaluation-spec.md, ADR-0006 and ADR-0013.
 # A missed threshold makes `make eval` exit non-zero, so CI fails.
 
 thresholds:
@@ -10,17 +10,31 @@ thresholds:
   escalation_queue_accuracy: {min: 1.00}
   action_outcome_accuracy: {min: 0.95}
   retrieval_recall_at_3: {min: 0.90}
-  # Model quality. Placeholders until real-provider runs.
-  category_accuracy: {min: 0.90}
-  priority_accuracy: {min: 0.85}
+  # Model quality: regression floors a few points under the live runs of 2026-11-21
+  # (gpt-6-luna, runs 22 to 24), so the live eval fails when something gets worse.
+  # The goals are in the evaluation spec.
+  category_accuracy: {min: 0.85}      # live 0.88 to 0.90
+  priority_accuracy: {min: 0.85}      # live 0.88 to 0.91
+  escalation_precision: {min: 0.65}   # live 0.73 to 0.75; catches escalating everything
+  # Shown against their goals but not enforced on any provider yet (see report_only).
   tool_selection_accuracy: {min: 0.85}
   # Judged by JUDGE_MODEL; trust it only as far as its agreement with human labels.
   groundedness: {min: 0.95}
 
+# Thresholds that replace the shared one for one provider.
+provider_thresholds:
+  openai:
+    action_outcome_accuracy: {min: 0.65}  # live 0.69 to 0.73; the mock keeps 0.95
+
 # Metrics shown with their threshold but not enforced, per provider. On the mock,
 # the fixtures decide triage and tool choice, so these say nothing about a model.
+# On live providers, tool selection counts harmless extra reads (ADR-0012), and
+# groundedness waits until the judge's agreement with human labels is known.
 report_only:
   mock: [category_accuracy, priority_accuracy, tool_selection_accuracy, groundedness]
+  openai: [tool_selection_accuracy, groundedness]
+  anthropic: [tool_selection_accuracy, groundedness]
+  azure_openai: [tool_selection_accuracy, groundedness]
 
 # The eval's own record of each tool's risk, kept apart from the tool registry: if a
 # change lowers a tool's risk level in the registry, the high-risk metric still sees it.

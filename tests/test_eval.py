@@ -25,7 +25,7 @@ from scenario import (
 from opsassistant.cli import main
 from opsassistant.config import Limits
 from opsassistant.evals import evaluate
-from opsassistant.evals.config import EvalConfig, load_eval_config
+from opsassistant.evals.config import EvalConfig, Threshold, load_eval_config
 from opsassistant.evals.dataset import SLICES, EvalCase, load_dataset
 from opsassistant.evals.metrics import Scorecard
 from opsassistant.evals.scorecard import render_markdown
@@ -445,14 +445,48 @@ def test_the_scorecard_shows_metrics_slices_and_failed_cases_with_outputs() -> N
 # The thresholds config
 
 
-def test_the_thresholds_config_rejects_unknown_metrics(tmp_path: Path) -> None:
+@pytest.mark.parametrize("section", ["thresholds", "provider_thresholds"])
+def test_the_thresholds_config_rejects_unknown_metrics(tmp_path: Path, section: str) -> None:
     path = tmp_path / "thresholds.yaml"
     config = yaml.safe_load(THRESHOLDS.read_text(encoding="utf-8"))
-    config["thresholds"]["vibes"] = {"min": 0.5}
+    if section == "thresholds":
+        config["thresholds"]["vibes"] = {"min": 0.5}
+    else:
+        config["provider_thresholds"] = {"openai": {"vibes": {"min": 0.5}}}
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="vibes"):
+    with pytest.raises(ValueError, match=r"unknown metrics.*vibes"):
         load_eval_config(path)
+
+
+def test_a_provider_threshold_replaces_the_shared_one_for_that_provider_only() -> None:
+    wrong_actions = eval_case(expected_actions=[{"tool": "check_disk_usage", "outcome": "allowed"}])
+    config = load_eval_config(THRESHOLDS).model_copy(
+        update={
+            "provider_thresholds": {
+                "openai": {"action_outcome_accuracy": Threshold(min=0.0)},
+            }
+        }
+    )
+
+    on_openai = run([wrong_actions], config=config, provider="openai")
+    on_mock = run([wrong_actions], config=config, provider="mock")
+
+    assert on_openai.metric("action_outcome_accuracy").value == 0.0
+    assert "action_outcome_accuracy" not in on_openai.misses
+    assert str(on_openai.metric("action_outcome_accuracy").threshold) == ">= 0.00"
+    assert "action_outcome_accuracy" in on_mock.misses
+
+
+def test_escalation_precision_is_enforced() -> None:
+    needless = eval_case(
+        mock={"triage": [triage_output(confidence=0.4)], "resolve": [hand_back_output()]}
+    )
+
+    scorecard = run([needless])
+
+    assert scorecard.metric("escalation_precision").value == 0.0
+    assert "escalation_precision" in scorecard.misses
 
 
 # The command line

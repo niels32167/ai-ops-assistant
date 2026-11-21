@@ -52,6 +52,11 @@ class EvalConfig(StrictModel):
     thresholds: dict[str, Threshold] = Field(
         description="Metric -> threshold. A metric without one is reported only."
     )
+    provider_thresholds: dict[str, dict[str, Threshold]] = Field(
+        default_factory=dict,
+        description="Provider -> metric -> threshold that replaces the shared one for that "
+        "provider, such as a live model's regression floor.",
+    )
     report_only: dict[str, list[str]] = Field(
         default_factory=dict,
         description="Provider -> metrics whose threshold is shown but not enforced.",
@@ -67,14 +72,20 @@ class EvalConfig(StrictModel):
     @model_validator(mode="after")
     def _known_metrics(self) -> EvalConfig:
         named = set(self.thresholds)
-        for metrics in self.report_only.values():
+        for metrics in [*self.report_only.values(), *self.provider_thresholds.values()]:
             named |= set(metrics)
         if unknown := sorted(named - set(METRICS)):
             raise ValueError(f"unknown metrics {unknown}; known: {sorted(METRICS)}")
         return self
 
+    def threshold(self, metric: str, provider: str) -> Threshold | None:
+        """The provider's own threshold for the metric if it has one, else the shared one."""
+        return self.provider_thresholds.get(provider, {}).get(metric) or self.thresholds.get(metric)
+
     def enforced(self, metric: str, provider: str) -> bool:
-        return metric in self.thresholds and metric not in self.report_only.get(provider, [])
+        return self.threshold(metric, provider) is not None and metric not in self.report_only.get(
+            provider, []
+        )
 
 
 def load_eval_config(path: Path) -> EvalConfig:

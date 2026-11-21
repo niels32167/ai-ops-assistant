@@ -111,6 +111,7 @@ flowchart TB
 | 10 | Search on sections, show the model whole runbooks | [ADR-0010](adr/0010-search-sections-show-whole-runbooks.md) |
 | 11 | Size the per-ticket limits from a measured loop | [ADR-0011](adr/0011-size-limits-from-measured-loops.md) |
 | 12 | Action-outcome ignores extra read-only steps | [ADR-0012](adr/0012-action-outcome-ignores-extra-reads.md) |
+| 13 | Live model-quality thresholds are regression floors | [ADR-0013](adr/0013-live-thresholds-are-regression-floors.md) |
 
 ## Further reading
 - [Full architecture spec](reference/architecture-spec.md): interfaces, data model, error handling

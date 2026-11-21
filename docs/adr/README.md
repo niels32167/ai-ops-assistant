@@ -20,6 +20,7 @@ Format: a lightweight version of [MADR](https://adr.github.io/madr/), see [`temp
 | [0010](0010-search-sections-show-whole-runbooks.md) | Search on sections, show the model whole runbooks | Proposed |
 | [0011](0011-size-limits-from-measured-loops.md) | Size the per-ticket limits from a measured loop | Proposed |
 | [0012](0012-action-outcome-ignores-extra-reads.md) | Action-outcome ignores extra read-only steps | Accepted |
+| [0013](0013-live-thresholds-are-regression-floors.md) | Live model-quality thresholds are regression floors | Accepted |
 
 Vocabulary used in these records (escalation, approval request, ticket gate, …) is defined in the project glossary, [`CONTEXT.md`](../../../CONTEXT.md).
 

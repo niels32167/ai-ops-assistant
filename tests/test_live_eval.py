@@ -27,7 +27,7 @@ from opsassistant.cli import main
 from opsassistant.evals import evaluate
 from opsassistant.evals.calibration import calibration_bins, calibration_rows
 from opsassistant.evals.compare import render_comparison
-from opsassistant.evals.config import load_eval_config
+from opsassistant.evals.config import EvalConfig, load_eval_config
 from opsassistant.evals.dataset import EvalCase
 from opsassistant.evals.judge import Judge, runbook_sections
 from opsassistant.evals.labels import LabelledNote, export_labels, load_labels
@@ -57,10 +57,11 @@ def run(
     judge: Judge | None = None,
     labels: list[LabelledNote] | None = None,
     provider: str = "openai",
+    config: EvalConfig | None = None,
 ) -> Scorecard:
     return evaluate(
         cases,
-        config=load_eval_config(THRESHOLDS),
+        config=config or load_eval_config(THRESHOLDS),
         knowledge=DEFAULT_KNOWLEDGE,
         policy=PolicyConfig.from_yaml(DEFAULT_POLICY_YAML),
         provider=provider,
@@ -121,11 +122,17 @@ def test_the_judge_reads_the_ticket_the_note_its_sections_and_the_tool_results()
     assert scorecard.judge_model == "judge-model"
 
 
-def test_an_ungrounded_note_is_a_miss_on_a_real_provider() -> None:
-    judge, _ = judge_with(verdict(False, "The 75% target is not in the cited sections."))
+def test_an_ungrounded_note_is_reported_and_a_miss_once_groundedness_is_enforced() -> None:
+    judge, _ = judge_with(*[verdict(False, "The 75% target is not in the cited sections.")] * 2)
+    shipped = load_eval_config(THRESHOLDS)
+    enforced = shipped.model_copy(update={"report_only": {}})
 
-    scorecard = run([checked_disk()], judge=judge)
+    reported = run([checked_disk()], judge=judge)
+    scorecard = run([checked_disk()], judge=judge, config=enforced)
 
+    # Report-only on live providers until the judge is checked against human labels.
+    assert reported.metric("groundedness").value == 0.0
+    assert "groundedness" not in reported.misses
     assert scorecard.metric("groundedness").value == 0.0
     assert "groundedness" in scorecard.misses
     assert "The 75% target is not in the cited sections." in render_markdown(

@@ -43,7 +43,7 @@ flowchart LR
 ## Build it
 1. Golden dataset: [`evals/datasets/cases.jsonl`](../evals/datasets/seed.jsonl) ([format](reference/evaluation-spec.md#dataset)): include easy, ambiguous, multilingual, and adversarial tickets
 2. Runner: `make eval` (code in `src/opsassistant/evals/`) → produces `evals/results/scorecard-<provider>.md`
-3. Thresholds in [`evals/thresholds.yaml`](../evals/thresholds.yaml) ([metrics](reference/evaluation-spec.md#metrics-and-thresholds-placeholders)); CI fails if a threshold is missed
+3. Thresholds in [`evals/thresholds.yaml`](../evals/thresholds.yaml) ([metrics](reference/evaluation-spec.md#metrics-and-thresholds)); CI fails if a threshold is missed
 4. Calibration: plot triage confidence vs. actual accuracy → use it to set the ticket gate threshold (Ch. 6)
 
 <!-- TODO: add docs/images/calibration.png and docs/images/confusion-matrix.png -->
