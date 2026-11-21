@@ -6,7 +6,7 @@
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> **Status: design and documentation phase.** The guide, architecture and specifications are being written first; the code follows the [build phases](#status--roadmap). Commands and folders marked *(planned)* don't exist yet.
+> **Status: MVP built and evaluated.** The code runs offline with a mock LLM and live against OpenAI; see [Evaluation results](#evaluation-results) and the [roadmap](#status--roadmap). Anything still marked *(planned)* doesn't exist yet.
 
 ---
 
@@ -29,16 +29,16 @@
 
 | Topic | Where to look |
 |---|---|
-| LLM integration behind a provider-agnostic interface | `src/opsassistant/llm/` *(planned)* · [ADR-0001](docs/adr/0001-provider-agnostic-llm-layer.md) |
+| LLM integration behind a provider-agnostic interface | [`src/opsassistant/llm/`](src/opsassistant/llm/) · [ADR-0001](docs/adr/0001-provider-agnostic-llm-layer.md) |
 | Prompt design, versioning & structured output | [Ch. 4](docs/04-prompts-and-structured-output.md) · [`prompts/`](docs/reference/prompt-catalogue.md) |
 | Knowledge engineering & retrieval (RAG) | [Ch. 3](docs/03-knowledge-layer.md) · [ADR-0002](docs/adr/0002-rag-over-fine-tuning.md) |
 | Tool use / agent orchestration | [Ch. 5](docs/05-tools-and-actions.md) · [Tool catalogue](docs/reference/tool-catalogue.md) |
 | Human-in-the-loop & escalation design | [Ch. 6](docs/06-human-in-the-loop.md) · [`config/policy.yaml`](docs/reference/policy-spec.md) |
 | Evaluating and testing AI output | [Ch. 7](docs/07-evaluation.md) · [`evals/`](docs/reference/evaluation-spec.md) · [CI workflow](docs/adr/0006-evaluation-in-ci.md) |
 | AI security (prompt injection, PII, least privilege) | [Ch. 8](docs/08-security-and-compliance.md) · [Threat model](docs/reference/threat-model.md) |
-| Compliance thinking (GDPR, ISO 27001, audit trail) | [Ch. 8](docs/08-security-and-compliance.md) · `src/opsassistant/audit/` *(planned)* |
+| Compliance thinking (GDPR, ISO 27001, audit trail) | [Ch. 8](docs/08-security-and-compliance.md) · [`src/opsassistant/audit/`](src/opsassistant/audit/) |
 | Observability, cost control & continuous improvement | [Ch. 9](docs/09-observability-and-cost.md) |
-| Deployment & safe rollout (shadow → suggest → act) | [Ch. 10](docs/10-deployment-and-rollout.md) · `MODE` in config *(planned)* |
+| Deployment & safe rollout (shadow → suggest → act) | [Ch. 10](docs/10-deployment-and-rollout.md) · `mode` in [`config/policy.yaml`](config/policy.yaml), or `MODE` in the environment |
 | Architecture documentation | [Decision records](docs/adr/) · [Reference specs](docs/reference/) |
 
 ---
@@ -193,7 +193,8 @@ ai-ops-assistant/
 - [x] Ch. 7: eval suite + CI gate
 - [x] Ch. 8: guardrails + threat model
 - [x] Ch. 9–10: tracing, dashboard, Docker deployment *(prose only in the MVP)*
-- [ ] Ch. 11: results write-up + demo GIF
+- [x] Ch. 11: results write-up
+- [ ] Demo GIF
 
 ---
 
