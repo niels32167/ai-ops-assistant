@@ -8,7 +8,7 @@ from opsassistant.llm.interface import LLMAdapter, LLMResult, Message, complete_
 from opsassistant.models import Ticket, TriageResult
 from opsassistant.workflow.prompts import escape_untrusted, load_prompt
 
-PROMPT = load_prompt("triage", "v2")
+PROMPT = load_prompt("triage", "v3")
 
 
 def render_ticket(ticket: Ticket) -> str:
