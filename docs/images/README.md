@@ -6,7 +6,7 @@ Most diagrams in this repo are written in [Mermaid](https://mermaid.js.org/) dir
 
 | File | Shows | Used in | Status |
 |---|---|---|---|
-| `demo.gif` | 20–30 s: ticket in → triage → proposal → approval → result | README | TODO |
+| `demo.gif` | `make -s demo`: five tickets, from a hand-back to an approved MFA reset (28 s, slowed down) | README | done |
 | `architecture.png` | Polished version of the README diagram (optional) | README, Ch. 2 | optional |
 | `approval-request.png` | Example of what an approver sees in the CLI | Ch. 6 | TODO |
 | `confusion-matrix.png` | Triage category confusion matrix | Ch. 7, Ch. 11 | TODO |

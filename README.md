@@ -20,8 +20,9 @@
 | **Results** | See [Evaluation results](#evaluation-results), measured on a labelled dataset in CI. |
 | **Run it** | `make demo` runs fully offline with a mock LLM, no API key needed. |
 
-<!-- TODO: add a 20–30 s demo GIF here (docs/images/demo.gif). -->
-<!-- ![Demo](docs/images/demo.gif) -->
+![make demo: five sample tickets, from a hand-back to an approved MFA reset](docs/images/demo.gif)
+
+*The output of `make -s demo` (mock LLM, offline), slowed down to be readable.*
 
 ---
 
@@ -194,7 +195,7 @@ ai-ops-assistant/
 - [x] Ch. 8: guardrails + threat model
 - [x] Ch. 9–10: tracing, dashboard, Docker deployment *(prose only in the MVP)*
 - [x] Ch. 11: results write-up
-- [ ] Demo GIF
+- [x] Demo GIF
 
 ---
 
