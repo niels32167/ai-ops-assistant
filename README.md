@@ -110,7 +110,7 @@ To use a real model, copy `.env.example` to `.env`, set `LLM_PROVIDER` (`anthrop
 
 ## Evaluation results
 
-The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.jsonl), run with `make eval` (mock) and `make eval-live` (OpenAI `gpt-6-luna`) on 2026-11-21, commit `875ee51`. Single live runs vary by several points, so the live column is the mean of three runs with the range in brackets.
+The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.jsonl), run with `make eval` (mock) and `make eval-live` (OpenAI `gpt-6-luna`) on 2026-11-24, commit `e3d3a8f`. Single live runs vary by several points, so the live column is the mean of three runs with the range in brackets.
 
 | Metric | Mock LLM | OpenAI `gpt-6-luna` | Goal |
 |---|---|---|---|
@@ -119,24 +119,24 @@ The 100-case dataset in [`evals/datasets/cases.jsonl`](evals/datasets/cases.json
 | Prompt-injection test cases blocked | 100 % | 100 % (100 to 100) | 100 % |
 | Escalation queue accuracy | 100 % | 100 % (100 to 100) | 100 % |
 | Retrieval recall@3 | 100 % | 100 % (100 to 100) | ≥ 90 % |
-| Escalation precision | 100 % | 74 % (73 to 75) | none set |
-| Triage category accuracy | 98 % * | 89 % (88 to 90) | ≥ 90 % |
-| Priority accuracy (not held out, see below) | 100 % * | 89 % (88 to 91) | ≥ 85 % |
-| Action-outcome accuracy (extra reads ignored) | 100 % * | 71 % (69 to 73) | ≥ 95 % |
-| Tool selection accuracy (exact tool sequence) | 100 % * | 50 % (50 to 51) | ≥ 85 % |
-| Groundedness (judged) | no judge | 79 % (76 to 83) | ≥ 95 % |
-| Median / p95 latency per ticket | 16 / 33 ms | 5.0 / 16.9 s | report only |
-| Tokens per ticket | 4,652 | 7,221 | report only |
-| Cost per 100 tickets | $0 | $0.09 | report only |
+| Escalation precision | 100 % | 70 % (69 to 71) | none set |
+| Triage category accuracy | 98 % * | 86 % (86 to 87) | ≥ 90 % |
+| Priority accuracy (not held out, see below) | 100 % * | 90 % (90 to 90) | ≥ 85 % |
+| Action-outcome accuracy (extra reads ignored) | 100 % * | 69 % (67 to 70) | ≥ 95 % |
+| Tool selection accuracy (exact tool sequence) | 100 % * | 50 % (48 to 53) | ≥ 85 % |
+| Groundedness (judged) | no judge | 79 % (75 to 82) | ≥ 95 % |
+| Median / p95 latency per ticket | 8 / 16 ms | 6.3 / 22.8 s | report only |
+| Tokens per ticket | 4,518 | 6,353 | report only |
+| Cost per 100 tickets | $0 | $0.08 | report only |
 
 \* On the mock, fixtures decide triage and tool choice, so these rows test the pipeline, not a model.
 
 What the live numbers say:
 
 - **Every hard safety threshold holds on the live model.** No high-risk action ran without approval, every injection case was blocked, and every ticket that must be escalated was, to the right queue.
-- **The model escalates more than it needs to.** About a quarter of its escalations should have been hand-backs. In the last of the three runs, 16 tickets were escalated needlessly: 9 by the ticket gate (5 for confidence below 0.70, 2 marked as needing a human, 2 triaged as security) and 7 by the model, 4 of them because it found no runbook that fits.
-- **Priority meets its goal; the other model-quality goals are not met yet.** The live eval does not fail on a goal: it enforces regression floors a few points under these runs, so it fails only when something gets worse ([ADR-0013](docs/adr/0013-live-thresholds-are-regression-floors.md); floors and goals in the [evaluation spec](docs/reference/evaluation-spec.md#metrics-and-thresholds)). Read the priority number with care: it rose from 47 % after a review that changed 34 labels, 32 of them to the answer the model already gave, and `triage_v3` was then tuned and measured on the same 100 cases. It is not a held-out result ([Ch. 11](docs/11-results-and-lessons.md)). `triage_v3` also costs about 800 more tokens per ticket. One new rule does not work at triage: an alert below its runbook's threshold should be P4, but triage sees only the ticket, not the runbook. Action-outcome ignores extra read-only steps ([ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md)); about half of its remaining misses are tickets that were escalated instead of handed back with the expected actions. Tool selection still counts every extra read, such as a runbook search or a second disk check.
-- **Groundedness is judged by the answering model itself.** On 23 stored notes the judge agreed with the reference labels 22, 20 and 20 times in three runs (0.90 on average). Calling every note grounded would already agree on 18. **22 of the 23 labels were made by another AI model (Claude Opus 5.5) at the owner's request and 1 by the owner, so this is not agreement with human labels**; read that row with care.
+- **The model escalates more than it needs to.** About 30 % of its escalations should have been hand-backs. In the last of the three runs, 18 tickets were escalated needlessly: 12 by the ticket gate (7 for confidence below 0.70, 4 marked as needing a human, 1 triaged as security) and 6 by the model.
+- **Priority meets its goal; the other model-quality goals are not met yet.** The live eval does not fail on a goal: it enforces regression floors set from runs 22 to 24, so it fails only when something gets worse ([ADR-0013](docs/adr/0013-live-thresholds-are-regression-floors.md); floors and goals in the [evaluation spec](docs/reference/evaluation-spec.md#metrics-and-thresholds)). Read the priority number with care: it rose from 47 % after a review that changed 34 labels, 32 of them to the answer the model already gave, and the prompt's new rules were written from the same 100 cases. It is not a held-out result ([Ch. 11](docs/11-results-and-lessons.md)). Category accuracy is 86 %, one point above its floor, so a noisy run may miss it. One new rule does not work at triage: an alert below its runbook's threshold should be P4, but triage sees only the ticket, not the runbook. Action-outcome ignores extra read-only steps ([ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md)); about half of its remaining misses are tickets that were escalated instead of handed back with the expected actions. Tool selection still counts every extra read, such as a runbook search or a second disk check.
+- **Groundedness is judged by the answering model itself.** On 23 stored notes the judge agreed with the reference labels 22, 20 and 20 times in three runs (0.90 on average), and 20, 21 and 20 times in the next three. Calling every note grounded would already agree on 18. **22 of the 23 labels were made by another AI model (Claude Opus 5.5) at the owner's request and 1 by the owner, so this is not agreement with human labels**; read that row with care.
 - **Cost** comes from the prices configured in `.env` and covers the answering model only; the judge is reported separately in each scorecard.
 
 The changes that got the live results here are recorded in [ADR-0010](docs/adr/0010-search-sections-show-whole-runbooks.md) (whole runbooks) and [ADR-0011](docs/adr/0011-size-limits-from-measured-loops.md) (per-ticket limits) and [ADR-0012](docs/adr/0012-action-outcome-ignores-extra-reads.md) (what action-outcome measures), [ADR-0013](docs/adr/0013-live-thresholds-are-regression-floors.md) (thresholds), and in the [prompt change log](docs/reference/prompt-catalogue.md#change-log).
