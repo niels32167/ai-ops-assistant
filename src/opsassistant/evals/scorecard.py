@@ -85,14 +85,15 @@ def _judge_section(scorecard: Scorecard) -> list[str]:
         lines.append("The judge is the answering model itself, so it grades its own notes.")
     agreement = scorecard.agreement
     if agreement is None or agreement.labelled == 0:
-        lines += ["", "Judge agreement with human labels: not yet labelled.", ""]
+        lines += ["", "Judge agreement with reference labels: not yet labelled.", ""]
         return lines
+    authors = ", ".join(f"{author}: {count}" for author, count in agreement.labelled_by.items())
     lines += [
         "",
-        f"Judge agreement with human labels: {_number(agreement.value)} "
+        f"Judge agreement with reference labels: {_number(agreement.value)} "
         f"({agreement.agreed} of {agreement.labelled - agreement.judge_errors} labelled notes"
         + (f", {agreement.judge_errors} judge errors" if agreement.judge_errors else "")
-        + ").",
+        + f"; labelled by {authors}).",
     ]
     if agreement.disagreements:
         lines.append(f"Disagreements: {', '.join(agreement.disagreements)}.")

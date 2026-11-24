@@ -177,14 +177,15 @@ def test_a_cited_section_that_does_not_exist_is_shown_to_the_judge() -> None:
 # Human labels and judge agreement
 
 
-def labelled(case_id: str, grounded: bool | None) -> LabelledNote:
+def labelled(case_id: str, grounded: bool | None, by: str = "owner") -> LabelledNote:
     return LabelledNote(
         case_id=case_id,
         model="gpt-x",
         note=f"Note for {case_id}.",
         cited_chunk_ids=["RB-002#checks"],
         tool_results=[],
-        human_grounded=grounded,
+        grounded=grounded,
+        labelled_by=by if grounded is not None else "",
     )
 
 
@@ -204,7 +205,7 @@ def test_a_live_run_exports_the_marked_notes_for_human_labelling(tmp_path: Path)
     assert entry.cited_chunk_ids == ["RB-002#checks", "RB-002#fix"]
     assert entry.tool_results[0]["output"]["disk_used_percent"] == 93
     assert "Monitoring says /var is at 93% on app-test-01." in entry.ticket
-    assert entry.human_grounded is None
+    assert (entry.grounded, entry.labelled_by) == (None, "")
 
 
 def test_exporting_again_keeps_existing_labels(tmp_path: Path) -> None:
@@ -220,7 +221,11 @@ def test_exporting_again_keeps_existing_labels(tmp_path: Path) -> None:
 
 
 def test_judge_agreement_is_measured_on_the_labelled_notes_only() -> None:
-    labels = [labelled("E-950", True), labelled("E-951", False), labelled("E-952", None)]
+    labels = [
+        labelled("E-950", True),
+        labelled("E-951", False, by="claude"),
+        labelled("E-952", None),
+    ]
     judge, llm = judge_with(verdict(True), verdict(True), verdict(True))
 
     scorecard = run([checked_disk()], judge=judge, labels=labels)
@@ -230,7 +235,16 @@ def test_judge_agreement_is_measured_on_the_labelled_notes_only() -> None:
     assert (agreement.labelled, agreement.agreed) == (2, 1)
     assert agreement.disagreements == ["E-951"]
     assert len(llm.requests) == 3  # one case plus the two labelled notes
-    assert "Judge agreement" in render_markdown(scorecard, dataset="cases.jsonl")
+    assert agreement.labelled_by == {"owner": 1, "claude": 1}
+    assert (
+        "Judge agreement with reference labels: 0.50 (1 of 2 labelled notes; "
+        "labelled by owner: 1, claude: 1)."
+    ) in render_markdown(scorecard, dataset="cases.jsonl")
+
+
+def test_a_label_must_say_who_made_it() -> None:
+    with pytest.raises(ValueError, match="labelled_by"):
+        labelled("E-950", True, by="")
 
 
 def test_without_labels_the_scorecard_says_so() -> None:

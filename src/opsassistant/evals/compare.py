@@ -68,7 +68,7 @@ def render_comparison(summaries: list[dict[str, Any]]) -> str:
         cells = [_value(name, s["metrics"].get(name, {}).get("value")) for s in runs]
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
     agreement = [_value("", s.get("judge_agreement")) for s in runs]
-    lines.append("| Judge agreement with human labels | " + " | ".join(agreement) + " |")
+    lines.append("| Judge agreement with reference labels | " + " | ".join(agreement) + " |")
     lines.append(
         "| Latency p50 | " + " | ".join(f"{s.get('latency_p50_ms', 0):.0f} ms" for s in runs) + " |"
     )

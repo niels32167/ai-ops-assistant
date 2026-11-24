@@ -21,7 +21,7 @@ The 100-case dataset ([Ch. 7](07-evaluation.md)) was run 24 times against OpenAI
 | Priority accuracy | 0.89 (0.88 to 0.91) | ≥ 0.85 | 0.85 | Not a held-out result: labels and prompt were revised on these same 100 cases, see below |
 | Action-outcome accuracy | 0.71 (0.69 to 0.73) | ≥ 0.65 | 0.95 | About half the misses are the wrong escalations above |
 | Tool selection accuracy | 0.50 (0.50 to 0.51) | report only | 0.85 | Counts every extra read, such as a second disk check |
-| Groundedness | 0.79 (0.76 to 0.83) | report only | 0.95 | Judged by the answering model itself, not yet checked against human labels |
+| Groundedness | 0.79 (0.76 to 0.83) | report only | 0.95 | Judged by the answering model itself; checked against AI-made labels only, see below |
 | Tokens per ticket | 7,221 | | | |
 | Latency p50 / p95 | 5.0 / 16.9 s | | | |
 | Cost per 100 tickets | $0.09 | | | From the prices in `.env`, answering model only |
@@ -63,6 +63,11 @@ About 16 tickets per run are escalated that could have been handed back. Run 24 
 
 That does not say the threshold should be lower. In the same run 22 tickets scored below 0.70: 16 that must be escalated and 6 that should be handed back. Some of the 16 would be escalated for another reason anyway, and that was not measured. The bands are small and the three runs repeat the same tickets, so 0.70 is still a placeholder, neither confirmed nor refuted by this data.
 
+## Checking the judge
+On 23 stored notes the judge agreed with the reference labels 22, 20 and 20 times in three runs (0.90 on average). Calling every note grounded would already agree on 18. **22 of the 23 labels were made by another AI model (Claude Opus 5.5) at the owner's request and 1 by the owner, so this is not agreement with human labels**.
+
+Of the 5 notes labelled not grounded, the judge caught 5, 4 and 4. It flagged E-002 in every run and E-006 in two, both labelled grounded: it is stricter than the labels about claims that nothing needs escalating and about what counts as a described step. Three of the 5 are borderline (E-018, E-032, E-034). The notes come from one live run on 2026-11-24 (triage_v3). Groundedness stays report-only.
+
 ## Model / provider comparison
 Only one live model was run: OpenAI `gpt-6-luna`, which also acted as the groundedness judge to keep cost down. The Anthropic adapter is contract-tested against the API's documented response format but has not been run live, and the Azure OpenAI adapter shares the OpenAI code path. The comparison is therefore the mock against one model:
 
@@ -83,7 +88,7 @@ At these prices the cost limit per ticket ($0.05) is far above what a ticket use
 - A larger evaluation set: with 100 cases one run varies by 3 to 5 points, which hides small regressions
 
 ## What to build next
-- **Check the judge.** Label the 26 notes in `evals/labels/groundedness.jsonl`, measure the judge's agreement, and enforce groundedness once it is trustworthy. Ideally the judge is a different provider from the answering model.
+- **Human labels for the judge.** A person labels more notes than the 1 of 23 so far, with more notes that are not grounded, before groundedness is enforced. Ideally the judge is a different provider from the answering model.
 - **Run a second provider** live, to fill the comparison and to judge across providers.
 - **Triage with the runbook in view**, or a second look after retrieval, so rules such as "below the runbook's threshold" can work.
 - **A held-out set.** New tickets, labelled before any model sees them and never used to change a prompt, so priority and the other triage numbers can be trusted.

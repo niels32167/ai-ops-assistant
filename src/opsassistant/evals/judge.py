@@ -59,13 +59,15 @@ class Judgement:
 
 @dataclass(frozen=True)
 class Agreement:
-    """The judge's verdicts against human labels on the same notes."""
+    """The judge's verdicts against the reference labels on the same notes."""
 
     labelled: int
     agreed: int
     judge_errors: int
     disagreements: list[str] = field(default_factory=list)
-    """Case IDs where the judge and the human label differ."""
+    """Case IDs where the judge and the reference label differ."""
+    labelled_by: dict[str, int] = field(default_factory=dict)
+    """Who made the labels, and how many each."""
 
     @property
     def value(self) -> float | None:

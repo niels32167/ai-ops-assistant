@@ -146,7 +146,7 @@ def _eval(args: argparse.Namespace) -> int:
     if judge is not None:
         added = export_labels(scorecard, args.labels)
         if added:
-            print(f"{added} notes added to {args.labels} for human labelling.")
+            print(f"{added} notes added to {args.labels} for labelling.")
     return 0 if scorecard.passed else 1
 
 

@@ -1,17 +1,19 @@
-"""Human groundedness labels, used to check the judge before trusting it.
+"""Reference groundedness labels, used to check the judge before trusting it.
 
 A live run exports the hand-back notes of the cases tagged `human_label` to a JSON Lines
-file (evals/labels/groundedness.jsonl). A person sets `human_grounded` to true or false
-on each. Later runs judge those stored notes again and report how often the judge agrees.
-The stored note is what was labelled, so a new run never overwrites an entry.
+file (evals/labels/groundedness.jsonl). Someone other than the judge sets `grounded` to
+true or false on each, and `labelled_by` to who that was. Later runs judge those stored
+notes again and report how often the judge agrees. The stored note is what was labelled,
+so a new run never overwrites an entry.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from opsassistant.evals.judge import Agreement, HandBackNote, Judge
 from opsassistant.models import StrictModel
@@ -29,10 +31,19 @@ class LabelledNote(StrictModel):
     note: str
     cited_chunk_ids: list[str]
     tool_results: list[dict[str, Any]]
-    human_grounded: bool | None = Field(
-        default=None, description="Set by a person: is every claim supported? null = not yet."
+    grounded: bool | None = Field(
+        default=None, description="Is every claim supported? null = not labelled yet."
     )
-    human_comment: str = ""
+    labelled_by: str = Field(
+        default="", description="Who set the label: the owner, or a model by name."
+    )
+    comment: str = ""
+
+    @model_validator(mode="after")
+    def _label_has_an_author(self) -> LabelledNote:
+        if self.grounded is not None and not self.labelled_by:
+            raise ValueError(f"{self.case_id}: a label needs labelled_by")
+        return self
 
     def to_note(self) -> HandBackNote:
         return HandBackNote(
@@ -79,18 +90,22 @@ def export_labels(scorecard: Scorecard, path: Path) -> int:
 
 
 def measure_agreement(judge: Judge, labels: list[LabelledNote]) -> Agreement:
-    """Judge every labelled note again and compare with the human label."""
-    labelled = [label for label in labels if label.human_grounded is not None]
+    """Judge every labelled note again and compare with its reference label."""
+    labelled = [label for label in labels if label.grounded is not None]
     agreed = errors = 0
     disagreements = []
     for label in labelled:
         verdict = judge(label.to_note(), label.case_id).verdict
         if verdict is None:
             errors += 1
-        elif verdict.grounded == label.human_grounded:
+        elif verdict.grounded == label.grounded:
             agreed += 1
         else:
             disagreements.append(label.case_id)
     return Agreement(
-        labelled=len(labelled), agreed=agreed, judge_errors=errors, disagreements=disagreements
+        labelled=len(labelled),
+        agreed=agreed,
+        judge_errors=errors,
+        disagreements=disagreements,
+        labelled_by=dict(Counter(label.labelled_by for label in labelled)),
     )

@@ -51,7 +51,7 @@ The live floors were measured on OpenAI `gpt-6-luna`. Anthropic and Azure OpenAI
 
 ## LLM-as-judge
 - Rubric prompt: `judge_groundedness` (see [prompt catalogue](prompt-catalogue.md))
-- Validate the judge: compare with human labels on ~30 cases and report agreement.
+- Validate the judge: compare with human labels on ~30 cases and report agreement. Each label names its author (`labelled_by`); so far 22 of 23 are from an AI model at the owner's request, so the agreement is not yet with human labels.
 - Use a different provider for judging than for answering where one is available. With only OpenAI live, the judge is a different OpenAI model (`JUDGE_MODEL`), and the scorecard says it shares the provider.
 - The evidence for a note is the text of the runbook sections it cites and the results of the tools that ran. Escalation notes are not judged; they are written by the system, not the model.
 
