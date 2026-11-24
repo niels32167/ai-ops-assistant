@@ -208,4 +208,4 @@ ai-ops-assistant/
 
 ## License & disclaimer
 
-MIT. See LICENSE *(planned)*. All tickets, runbooks, users and infrastructure in this repository are **synthetic**. No real company data is used.
+MIT. See [LICENSE](LICENSE). All tickets, runbooks, users and infrastructure in this repository are **synthetic**. No real company data is used.
