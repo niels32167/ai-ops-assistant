@@ -20,9 +20,9 @@
 | **Results** | See [Evaluation results](#evaluation-results), measured on a labelled dataset in CI. |
 | **Run it** | `make demo` runs fully offline with a mock LLM, no API key needed. |
 
-![make demo: five sample tickets, from a hand-back to an approved MFA reset](docs/images/demo.gif)
+![Three sample tickets: a disk cleanup the rules allow, an MFA reset that waits for a person, and a request for administrator rights that the rules refuse](docs/images/demo.gif)
 
-*The output of `make -s demo` (mock LLM, offline), slowed down to be readable.*
+*Three of the five tickets in `make demo`, with its own output shown one step at a time. The AI's answers are scripted (mock LLM, offline); the rules are the real ones.*
 
 ---
 

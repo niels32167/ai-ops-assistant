@@ -14,9 +14,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from opsassistant import story
 from opsassistant.app import (
     POLICY_FILE,
     load_knowledge,
@@ -113,6 +115,41 @@ def _answer(assistant: Assistant, args: argparse.Namespace) -> int:
         return 1
     print(_outcome_line(outcome))
     return 0
+
+
+def _demo(assistant: Assistant) -> None:
+    tell = _tell_in_colour if _colour_wanted() else _tell
+    tell(story.intro(os.environ.get("LLM_PROVIDER", "mock")))
+    for sample in load_samples():
+        print(f"\n== {sample.shows} ==")
+        tell(story.ticket_lines(sample.ticket))
+        outcome = assistant.process(sample.ticket)
+        tell(story.outcome_lines(outcome, assistant.audit_trail(sample.ticket.id)))
+        while pending := [
+            r for r in assistant.pending_approvals() if r.ticket_id == sample.ticket.id
+        ]:
+            told = len(outcome.actions)
+            tell(story.approval_lines(DEMO_APPROVER))
+            outcome = assistant.approve(pending[0].id, DEMO_APPROVER)
+            trail = assistant.audit_trail(sample.ticket.id)
+            tell(story.outcome_lines(outcome, trail, already_told=told))
+    print()
+    tell(story.OUTRO)
+
+
+def _colour_wanted() -> bool:
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
+
+def _tell(lines: list[str]) -> None:
+    for line in lines:
+        print(line)
+
+
+def _tell_in_colour(lines: list[str]) -> None:
+    _tell([story.coloured(line) for line in lines])
 
 
 def _eval(args: argparse.Namespace) -> int:
@@ -219,14 +256,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _print_trail(assistant, args.ticket_id)
             return 0
         if args.command == "demo":
-            for sample in load_samples():
-                print(f"[{sample.shows}]")
-                print("  " + _outcome_line(assistant.process(sample.ticket)))
-            for request in assistant.pending_approvals():
-                print()
-                _show_request(request)
-                print(f"\nApproving as {DEMO_APPROVER}:")
-                print("  " + _outcome_line(assistant.approve(request.id, DEMO_APPROVER)))
+            _demo(assistant)
             return 0
         if args.action == "list":
             for request in assistant.pending_approvals():
