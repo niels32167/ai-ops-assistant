@@ -239,6 +239,17 @@ def test_llm_provider_anthropic_selects_the_adapter_and_llm_model() -> None:
     assert llm.model == "claude-sonnet-5-5"
 
 
+def test_an_empty_timeout_setting_counts_as_not_set() -> None:
+    """The Makefile exports every provider setting, so one .env lacks arrives empty."""
+    environ = {
+        "LLM_PROVIDER": "anthropic",
+        "ANTHROPIC_API_KEY": "test-key",
+        "LLM_TIMEOUT_SECONDS": "",
+    }
+
+    assert isinstance(make_llm(environ, fixtures={}), AnthropicAdapter)
+
+
 def test_no_sdk_types_leak_outside_the_adapter() -> None:
     importers = set()
     for path in SRC.rglob("*.py"):

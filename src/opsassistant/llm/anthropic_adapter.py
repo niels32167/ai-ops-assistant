@@ -75,7 +75,7 @@ class AnthropicAdapter:
         environ = os.environ if environ is None else environ
         client = anthropic.Anthropic(
             api_key=environ.get("ANTHROPIC_API_KEY") or None,
-            timeout=float(environ.get("LLM_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)),
+            timeout=float(environ.get("LLM_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS),
             max_retries=0,
         )
         return cls(client, model=environ.get("LLM_MODEL") or DEFAULT_MODEL)

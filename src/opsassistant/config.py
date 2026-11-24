@@ -40,11 +40,11 @@ class Limits:
         environ = os.environ if environ is None else environ
         default = cls()
         return cls(
-            max_steps=int(environ.get("MAX_STEPS", default.max_steps)),
+            max_steps=int(environ.get("MAX_STEPS") or default.max_steps),
             max_tokens_per_ticket=int(
-                environ.get("MAX_TOKENS_PER_TICKET", default.max_tokens_per_ticket)
+                environ.get("MAX_TOKENS_PER_TICKET") or default.max_tokens_per_ticket
             ),
             max_cost_per_ticket=float(
-                environ.get("MAX_COST_PER_TICKET", default.max_cost_per_ticket)
+                environ.get("MAX_COST_PER_TICKET") or default.max_cost_per_ticket
             ),
         )

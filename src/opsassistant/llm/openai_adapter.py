@@ -73,7 +73,7 @@ class OpenAIAdapter:
             input=float(_required(environ, "LLM_PRICE_INPUT_PER_MTOK")),
             output=float(_required(environ, "LLM_PRICE_OUTPUT_PER_MTOK")),
         )
-        timeout = float(environ.get("LLM_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS))
+        timeout = float(environ.get("LLM_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS)
         client: openai.OpenAI
         if provider == "azure_openai":
             client = openai.AzureOpenAI(

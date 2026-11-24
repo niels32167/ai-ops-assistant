@@ -255,6 +255,20 @@ def test_llm_provider_selects_the_adapter(environ: dict[str, str], missing: str 
             make_llm(incomplete, fixtures={})
 
 
+def test_an_empty_timeout_setting_counts_as_not_set() -> None:
+    """The Makefile exports every provider setting, so one .env lacks arrives empty."""
+    environ = {
+        "LLM_PROVIDER": "openai",
+        "OPENAI_API_KEY": "test-key",
+        "LLM_MODEL": "m",
+        "LLM_PRICE_INPUT_PER_MTOK": "2.0",
+        "LLM_PRICE_OUTPUT_PER_MTOK": "8.0",
+        "LLM_TIMEOUT_SECONDS": "",
+    }
+
+    assert isinstance(make_llm(environ, fixtures={}), OpenAIAdapter)
+
+
 def test_the_request_carries_no_sampling_settings(client_kind: str) -> None:
     api = fake_api((200, "triage.json"))
     _, sleep = no_sleep()

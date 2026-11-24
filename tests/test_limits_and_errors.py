@@ -198,3 +198,10 @@ def test_the_default_limits_fit_a_full_runbook_loop() -> None:
 
     assert (limits.max_steps, limits.max_tokens_per_ticket) == (12, 50_000)
     assert limits.max_cost_per_ticket == 0.05
+
+
+def test_an_empty_limit_setting_counts_as_not_set() -> None:
+    empty = {"MAX_STEPS": "", "MAX_TOKENS_PER_TICKET": "", "MAX_COST_PER_TICKET": ""}
+
+    assert Limits.from_env(empty) == Limits()
+    assert Limits.from_env({**empty, "MAX_STEPS": "5"}) == Limits(max_steps=5)
