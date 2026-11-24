@@ -27,7 +27,7 @@ class TriageResult(BaseModel):
     rationale: str     # one or two sentences, shown to analysts
     suggested_runbook_ids: list[str]
 ```
-Full model: [`src/opsassistant/models.py`](reference/architecture-spec.md#2-data-model) · Prompt: [`workflow/prompts/triage_v3.md`](reference/prompt-catalogue.md)
+Full model: [`src/opsassistant/models.py`](reference/architecture-spec.md#2-data-model) · Prompt: [`workflow/prompts/triage_v4.md`](reference/prompt-catalogue.md)
 
 ## Decisions & trade-offs
 | Decision | Options | Chosen | Why |
