@@ -6,7 +6,6 @@ Most diagrams in this repo are written in [Mermaid](https://mermaid.js.org/) dir
 
 | File | Shows | Used in | Status |
 |---|---|---|---|
-| `demo.gif` | Three tickets from `FORCE_COLOR=1 make -s demo`: allowed, waiting for a person, refused (56 s) | README | done |
 | `architecture.png` | Polished version of the README diagram (optional) | README, Ch. 2 | optional |
 | `approval-request.png` | Example of what an approver sees in the CLI | Ch. 6 | TODO |
 | `confusion-matrix.png` | Triage category confusion matrix | Ch. 7, Ch. 11 | TODO |
@@ -15,7 +14,7 @@ Most diagrams in this repo are written in [Mermaid](https://mermaid.js.org/) dir
 | `dashboard.png` | Operational metrics from the audit log | Ch. 9 | TODO |
 
 ## Guidelines
-- Keep images under ~1 MB; GIFs under ~5 MB.
+- Keep images under ~1 MB.
 - Every image gets descriptive alt text.
 - Charts: label axes, state the dataset size and date, and avoid decoration.
 - Diagrams describe the system as it **is**, not as planned. Update them when the design changes.
